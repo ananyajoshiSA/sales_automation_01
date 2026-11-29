@@ -374,7 +374,7 @@ class Management:
         if fresh:
             per = Counter(l["tl"] for l in fresh)
             out.append(f"<b>{len(fresh)} leads given to callers on {self.yday:%A} had not been called by {self.cut.astimezone(IST):%H:%M} today</b> ("
-                       + ", ".join(f"{k} in {e(tl)}'s team" for tl, k in per.most_common()) + "). Get them called by 11:00.")
+                       + ", ".join(f"{k} in {e(tl)}'s team" for tl, k in per.most_common()) + f"). Get them called by {max(11, self.cut.astimezone(IST).hour + 2):02d}:00.")
         return '<h2>What to do today</h2><ol class="acts">' + "".join(f"<li>{x}</li>" for x in out[:5]) + "</ol>"
 
     def worked(self) -> str:
