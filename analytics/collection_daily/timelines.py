@@ -145,7 +145,39 @@ def events(lead: dict, acts: list[dict], notes: list[dict], cut: datetime, tx_di
     return sorted(ev, key=lambda e: e[0])
 
 
-def header(l: dict, cut: datetime, fields: dict) -> str:
+def fetch_tasks(run_dir: str, lead_ids: list[str]) -> int:
+    """Each lead's LeadSquared tasks, open and done, into ``<run_dir>/tasks.json`` (resumable); returns how many leads
+    were read now. Read-only. The user, 27 Nov 2026: read Notes, comments, tasks and transcripts before giving lead
+    information."""
+    path = os.path.join(run_dir, "tasks.json")
+    have = json.load(open(path)) if os.path.exists(path) else {}
+    client, n = LeadSquaredClient(), 0
+    try:
+        for i in lead_ids:
+            if i in have:
+                continue
+            have[i] = [{"name": t.get("Name"), "due": t.get("DueDate"), "done": status == "1",
+                        "note": text(t.get("Description") or "")[:200]}
+                       for status in ("0", "1") for t in client.get_lead_tasks(i, status)]
+            n += 1
+    finally:  # what was read stays read, even when the admission gate defers the rest
+        json.dump(have, open(path, "w"))
+    return n
+
+
+def tasks_line(tasks: list[dict], cut: datetime) -> str:
+    """The tasks as one header line, due times in IST (LeadSquared gives them in UTC)."""
+    if not tasks:
+        return "none"
+    out = []
+    for t in sorted(tasks, key=lambda t: t["due"] or ""):
+        due = utc(t["due"]) if t["due"] else None
+        state = "done" if t["done"] else ("open, overdue" if due and due < cut else "open")
+        out.append(f"{t['name']} · due {ist(due) if due else '—'} · {state}" + (f" · {t['note']}" if t["note"] else ""))
+    return "; ".join(out)
+
+
+def header(l: dict, cut: datetime, fields: dict, tasks: list[dict] | None = None) -> str:
     fu = "; ".join(f"due {ist(f['due'])}{' (agreed on a call)' if f.get('source') == 'talk' else ''} "
                    f"({'kept' if f['kept'] else 'not kept' if f['kept'] is False else 'not due yet'})"
                    for f in l["follow_ups"]) or "none saved"
@@ -155,7 +187,8 @@ def header(l: dict, cut: datetime, fields: dict) -> str:
             f"facts at cut {cut.astimezone(IST):%Y-%m-%d %H:%M}: dials {l['dials']} on {l['dial_days']} days · real talks (answered 120s+) "
             f"{l['real_talks']} · first pick-up {ist(l['first_pickup'])} · first real talk {ist(l['first_real'])} · last real talk {ist(l['last_real'])}\n"
             f"follow-ups (call-backs saved in LSQ, or agreed on a call per an earlier grade): {fu} · missed calls from the lead, not called back: {len(l['unreturned_calls'])}\n"
-            + (f"LEAD COMMENT FIELDS (LSQ): {fields}\n" if fields else ""))
+            + (f"LEAD COMMENT FIELDS (LSQ): {fields}\n" if fields else "")
+            + (f"LSQ TASKS (callers' own reminders; due times IST): {tasks_line(tasks, cut)}\n" if tasks is not None else ""))
 
 
 def write(run_dir: str, leads: list[dict], cut: datetime, tx_dirs: list[str], since: datetime | None = None,
@@ -166,6 +199,8 @@ def write(run_dir: str, leads: list[dict], cut: datetime, tx_dirs: list[str], si
     os.makedirs(out_dir, exist_ok=True)
     notes = load_notes(run_dir)
     fields = json.load(open(os.path.join(run_dir, "lead_fields.json"))) if os.path.exists(os.path.join(run_dir, "lead_fields.json")) else {}
+    tpath = os.path.join(run_dir, "tasks.json")
+    tasks = json.load(open(tpath)) if os.path.exists(tpath) else None
     hists = {}
     index = []
     for l in leads:
@@ -179,7 +214,7 @@ def write(run_dir: str, leads: list[dict], cut: datetime, tx_dirs: list[str], si
         if since and l["lead_id"] not in (always or set()) and not any(t > since for t, _ in ev):
             continue
         path = os.path.join(out_dir, l["lead_id"] + ".txt")
-        open(path, "w").write(header(l, cut, fields.get(l["lead_id"])) + "\n" + "\n".join(f"{ist(t)} IST  {x}" for t, x in ev) + "\n")
+        open(path, "w").write(header(l, cut, fields.get(l["lead_id"]), None if tasks is None else tasks.get(l["lead_id"], [])) + "\n" + "\n".join(f"{ist(t)} IST  {x}" for t, x in ev) + "\n")
         index.append({"lead_id": l["lead_id"], "side": l["side"], "real_talks": l["real_talks"], "file": path,
                       "transcripts": sum(1 for _, x in ev if "TRANSCRIPT" in x)})
     json.dump(index, open(os.path.join(out_dir, "index.json"), "w"), indent=1)

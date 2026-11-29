@@ -77,6 +77,8 @@ def main(argv: list[str] | None = None) -> None:
         tx_dirs = [tx] + [d for d in older if os.path.abspath(d) != os.path.abspath(tx)]
         if not a.no_fetch:
             timelines.fetch_lead_fields(a.run_dir, [l.get("tag") for l in leads])
+            print("tasks read for %d leads" % timelines.fetch_tasks(a.run_dir, sorted({l["lead_id"] for l in leads
+                                                                                   if not l["enrolled"] and not l["dropped"]})))
             # every number with a real talk that no saved transcript covers, read again unless already read after the data
             todo = timelines.without_transcript(leads, tx_dirs, cut)
             print("transcripts fetched %d, still to fetch %d" % timelines.fetch_transcripts(tx, todo, fresh_after=cut))

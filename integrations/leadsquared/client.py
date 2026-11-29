@@ -372,6 +372,14 @@ class LeadSquaredClient:
             "POST", "ProspectActivity.svc/Retrieve", params={"leadId": lead_id}, json=body
         )
 
+    def get_lead_tasks(self, lead_id: str, status: str = "0", page_size: int = 50) -> list[dict]:
+        """The lead's tasks with ``status`` "0" (open) or "1" (done). ``Task.svc/Retrieve`` answers HTTP 500 unless the
+        parameter carries a StatusCode (checked 28 Nov 2026); DueDate comes back in UTC."""
+        body = {"Parameter": {"LookupName": "RelatedEntityId", "LookupValue": lead_id, "StatusCode": status},
+                "Columns": {"Include_CSV": ""}, "Sorting": {"ColumnName": "CreatedOn", "Direction": "1"},
+                "Paging": {"PageIndex": 1, "PageSize": page_size}}
+        return (self.request("POST", "Task.svc/Retrieve", json=body) or {}).get("List") or []
+
     def post_activity(
         self,
         lead_id: str,

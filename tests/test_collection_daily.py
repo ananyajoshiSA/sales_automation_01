@@ -355,3 +355,17 @@ def test_agreed_follow_ups_fill_in_where_leadsquared_has_none():
     leads = [{"caller": "Himanshi", "tl": "Ayush", "ad": "Sahil"}, {"caller": "Vedahi", "tl": "Sonal", "ad": "Sahil2"}]
     team_cover(leads, {"Himanshi": {"tl": "Sonal", "from": "2026-11-15", "to": "2026-12-06"}}, t(27, 8))
     assert (leads[0]["tl"], leads[0]["ad"]) == ("Sonal", "Sahil2")
+
+
+def test_tasks_line_reads_due_times_as_utc():
+    from datetime import datetime as dt
+    from analytics.collection_daily.timelines import tasks_line
+    cut = dt(2026, 11, 28, 8, 16, tzinfo=IST)
+    tasks = [{"name": "Call back", "due": "2026-11-28 08:30:00.000", "done": False, "note": ""},
+             {"name": "Docs", "due": "2026-11-27 05:30:00.000", "done": False, "note": "bank statement"},
+             {"name": "Old", "due": "2026-11-20 06:30:00.000", "done": True, "note": ""}]
+    line = tasks_line(tasks, cut)
+    assert "Call back · due" in line and "14:00" in line and "· open" in line          # 08:30 UTC = 14:00 IST
+    assert "Docs · due" in line and "11:00" in line and "open, overdue · bank statement" in line
+    assert "Old · due" in line and "· done" in line
+    assert tasks_line([], cut) == "none"

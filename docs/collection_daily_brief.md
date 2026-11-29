@@ -14,6 +14,10 @@ the Notes tab and the lead's comment fields. Its header gives the allocation tim
 including `real talks (answered 120s+)`, and the saved call-backs with whether each was kept. Never use the pool
 sheet's comments.
 
+The header also lists the lead's LeadSquared tasks (open and done, due times in IST): the callers' own reminders. Use
+them as context (a planned call, documents awaited); a task is not an agreement with the lead unless a talk or Note
+says so.
+
 ## `status` — exactly one of
 
 | status | when |
