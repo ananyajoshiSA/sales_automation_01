@@ -160,6 +160,8 @@ def fetch_tasks(run_dir: str, lead_ids: list[str]) -> int:
                         "note": text(t.get("Description") or "")[:200]}
                        for status in ("0", "1") for t in client.get_lead_tasks(i, status)]
             n += 1
+            if n % 25 == 0:  # saved as it goes: a killed run (a time limit sends SIGTERM) keeps what it read
+                json.dump(have, open(path, "w"))
     finally:  # what was read stays read, even when the admission gate defers the rest
         json.dump(have, open(path, "w"))
     return n
