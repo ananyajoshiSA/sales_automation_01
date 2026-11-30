@@ -27,7 +27,7 @@ from analytics.collection_daily.pdf import (CSS, EXTRA_CSS, TARGET, TEAM_ADS, Te
 from analytics.collection_reports import write_pdf
 from analytics.collections.pool_mis import load_mis, load_students
 from analytics.collections.tags import tag_date
-from integrations.timeutil import IST
+from integrations.timeutil import IST, now_ist
 
 SETTLED_DAYS = 21  # a bootcamp this old has had most of its collection time: fair to set against October's final figure
 HEADS = {"Puja / Anmol": "Puja Malik and Anmol Gakhar", "Mayur": "Mayur Sachdeva, Sahil Arora and Raunak Mandilwar"}
@@ -314,7 +314,8 @@ class Management:
                     if round(b[k]) != round(v)]
             if diff:
                 out.append(f"{short(m['name'])} ({', '.join(diff)})")
-        out += [f"{k[1]} · {k[0]}: in the Mastersheet, not in the MIS" for k in by]
+        out += [f"{k[1]} · {datetime.strptime(k[0], '%Y-%m-%d'):%d %b} (new bootcamp, not in the MIS yet)" if k[0] else f"{k[1]} (not in the MIS)"
+                for k in by]
         return out
 
     def glance(self) -> str:
@@ -374,7 +375,7 @@ class Management:
         if fresh:
             per = Counter(l["tl"] for l in fresh)
             out.append(f"<b>{len(fresh)} leads given to callers on {self.yday:%A} had not been called by {self.cut.astimezone(IST):%H:%M} today</b> ("
-                       + ", ".join(f"{k} in {e(tl)}'s team" for tl, k in per.most_common()) + f"). Get them called by {max(11, self.cut.astimezone(IST).hour + 2):02d}:00.")
+                       + ", ".join(f"{k} in {e(tl)}'s team" for tl, k in per.most_common()) + f"). Get them called by {max(11, self.cut.astimezone(IST).hour + 2, now_ist().hour + 1):02d}:00.")
         return '<h2>What to do today</h2><ol class="acts">' + "".join(f"<li>{x}</li>" for x in out[:5]) + "</ol>"
 
     def worked(self) -> str:
