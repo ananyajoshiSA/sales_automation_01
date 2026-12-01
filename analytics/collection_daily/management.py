@@ -155,17 +155,25 @@ class Management:
         self.window = (f"yesterday {self.prev_read:%H:%M}" if self.prev_read.date() == day - timedelta(days=1)
                        else f"{self.prev_read:%a %d %b %H:%M}")
         # sheet problems are shown at the top of the report, not worked around quietly
-        odd = lambda rows: sum(1 for r in rows if r["month"] and (r["month"] == "unknown" or r["month"] > f"{day.year + 1}"))
+        # sheet problems are shown at the top of the report, not worked around quietly: a mistyped year is an error to fix;
+        # a row with no month yet is usually a new bootcamp the sheet has not filed (28 Nov bootcamps on 1 Dec)
+        wrong_year = lambda rows: [r for r in rows if r["month"] and r["month"] != "unknown" and r["month"] > f"{day.year + 1}"]
+        no_month = lambda rows: [r for r in rows if r["month"] == "unknown"]
         self.data_notes = []
         if gaps := self.pool_vs_mis():
             self.data_notes.append(f"The pool sheet's MIS tab (as of {self.as_of}) is behind its Mastersheet for "
                                    + "; ".join(gaps) + " (Mastersheet against MIS). Lead counts and money follow the MIS, as in the "
                                    "team leaders' reports; the bootcamp table and money received follow the Mastersheet.")
         for rows, when in ((sheet_rows(pool, None, side), self.pool_read), (prev, self.prev_read)):
-            if k := odd(rows):
-                self.data_notes.append(f"The pool sheet downloaded {when:%a %d %b %H:%M} has {k} rows with an impossible date (a year after "
-                                       f"{day.year + 1}, or none). They were matched to their leads by phone number and bootcamp"
+            if bad := wrong_year(rows):
+                self.data_notes.append(f"The pool sheet downloaded {when:%a %d %b %H:%M} has {len(bad)} rows with a mistyped year (after "
+                                       f"{day.year + 1}). They were matched to their leads by phone number and bootcamp"
                                        + (", and the sheet should be corrected." if when == self.pool_read else "; today's download is correct."))
+            if when == self.pool_read and (bare := no_month(rows)):
+                camps = Counter(short(r["bootcamp_raw"] or "") for r in bare)
+                self.data_notes.append(f"{len(bare)} rows in the pool sheet have no month yet ("
+                                       + ", ".join(f"{c} {k}" for k, c in camps.most_common()) + "). They are left out of the "
+                                       f"{month:%B} figures until the sheet files them.")
         self.compliance = [c for c in compliance if c.get("side") == side]
         args = (leads, self.rows, {"day": "", "leads": {}}, self.cut, day, load_feedback(run_dir),
                 (self.as_of, mis), self.students, {"transcripts": "", "pool_read": "", "prev_cut": ""})
@@ -357,7 +365,7 @@ class Management:
         due = {tl: self.money_groups(t) for tl, t in self.by_tl.items()}
         n, rs = sum(len(g["due"]) for g in due.values()), sum(sum(g["due"]) for g in due.values())
         if n:
-            out.append(f"<b>{n} leads ({lakh(rs)}) promised to pay by today, or are late.</b> At 12:00, ask each team leader how many have paid: "
+            out.append(f"<b>{n} leads ({lakh(rs)}) promised to pay by today, or are late.</b> At {max(12, now_ist().hour + 1):02d}:00, ask each team leader how many have paid: "
                        + ", ".join(f"{e(tl)} {len(g['due'])} leads ({lakh(sum(g['due']))})" for tl, g in sorted(due.items(), key=lambda x: -sum(x[1]["due"]))
                                    if g["due"])
                        + ".")
