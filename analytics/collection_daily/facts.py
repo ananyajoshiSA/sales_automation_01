@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from analytics.bootcamp_collections import _data, parse_tag
 from analytics.collection_cycle import cycle_leads, loan_done_at, says_loan_done, state
@@ -48,6 +48,14 @@ def weekends(run_dir: str) -> list[tuple[str, str]]:
             if len(days) == 1:
                 out.append((d, days.pop()))
     return out
+
+
+def collection_month(run_dir: str) -> date:
+    """The month whose bootcamps the run collects (first day): the month of its latest bootcamp. The pool sheet files
+    the 24 and 31 Oct bootcamps under November too, so the report date's month is wrong after a month ends (1 Dec)."""
+    days = [d for _, d in weekends(run_dir)]
+    last = datetime.strptime(max(days), "%Y-%m-%d") if days else None
+    return date(last.year, last.month, 1) if last else None
 
 
 def read_at(run_dir: str) -> datetime:

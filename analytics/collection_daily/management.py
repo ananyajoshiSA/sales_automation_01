@@ -135,15 +135,16 @@ class Management:
         self.rows = morning.plan(leads, judged, day, self.cut)
         self.leads = leads
         pool = os.path.join(run_dir, "bootcamp_pool.xlsx")
-        _, self.as_of, mis = load_mis(pool, f"{day:%B %Y}")
+        self.month = month = facts.collection_month(run_dir) or day.replace(day=1)  # the bootcamps' month, not the report's
+        _, self.as_of, mis = load_mis(pool, f"{month:%B %Y}")
         self.mis = [r for r in mis if r["side"].lower() in side.lower()]
-        _, self.week_as_of, week = load_mis(week_ago_pool, f"{day:%B %Y}")
+        _, self.week_as_of, week = load_mis(week_ago_pool, f"{month:%B %Y}")
         self.week = [r for r in week if r["side"].lower() in side.lower()]
-        self.cw_now = load_callerwise(pool, day)
+        self.cw_now = load_callerwise(pool, month)
         self.cw_settled = settled(self.cw_now, day)
-        self.cw_oct = load_callerwise(pool, (day.replace(day=1) - timedelta(days=1)).replace(day=1))
-        self.students = load_students(pool, f"{day:%B %Y}", side)
-        self.sheet = sheet_rows(pool, f"{day:%B %Y}", side)
+        self.cw_oct = load_callerwise(pool, (month - timedelta(days=1)).replace(day=1))
+        self.students = load_students(pool, f"{month:%B %Y}", side)
+        self.sheet = sheet_rows(pool, f"{month:%B %Y}", side)
         # every month of the earlier sheet: on 24 Nov ~38 November rows carried a mistyped year (2028-11 … 2098-11), fixed
         # a day later; matched on this month only, they read as new leads and their money was left out
         prev = sheet_rows(prev_pool, None, side)
@@ -320,7 +321,7 @@ class Management:
 
     def glance(self) -> str:
         s = self.month_totals()
-        end = (self.day.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        end = (self.month.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
         days_left = (end - self.day).days + 1
         need = max(0, math.ceil(TARGET * s["n"] / 100) - s["rec"])
         names = {r["name"] for r in self.week}
@@ -330,13 +331,14 @@ class Management:
         com = [l for l in self.leads if l.get("community")]
         tiles = [(f"{s['rec']} of {s['n']} leads recovered ({pct(s['rec'], s['n'])}%)",
                   f"Target {TARGET}%. A week ago, the same bootcamps were at {wk}%; now they are at {nw}%."),
-                 (f"{need} more leads to recover", f"to reach {TARGET}% by {end:%a %d %b}: about {math.ceil(need / days_left)} a day for {days_left} days."),
-                 (f"{lakh(s['got'])} collected", f"out of {lakh(s['price'])} for this month's bootcamps ({pct(s['got'], s['price'])}%)."),
+                 (f"{need} more leads to recover", f"to reach {TARGET}% by {end:%a %d %b}: about {math.ceil(need / days_left)} a day for {days_left} days."
+                  if days_left > 0 else f"to reach {TARGET}% for {self.month:%B}'s bootcamps. {self.month:%B} has ended; these leads are still being collected."),
+                 (f"{lakh(s['got'])} collected", f"out of {lakh(s['price'])} for {self.month:%B}'s bootcamps ({pct(s['got'], s['price'])}%)."),
                  (f"{lakh(s['open_rs'])} still to collect", f"from {s['open']} leads who have paid only the booking fee. Another "
                   f"{lakh(s['inst_rs'])} is due on {s['inst']} instalment plans."),
-                 (f"{s['drop']} leads dropped", f"{lakh(s['drop_rs'])} lost this month."),
-                 (f"{sum(l['enrolled'] for l in com)} of {len(com)} community leads enrolled", "November community bookings (not in the pool sheet).")]
-        return ("<h2>This month so far</h2>" + '<div class="tiles6">'
+                 (f"{s['drop']} leads dropped", f"{lakh(s['drop_rs'])} lost on {self.month:%B}'s bootcamps."),
+                 (f"{sum(l['enrolled'] for l in com)} of {len(com)} community leads enrolled", f"{self.month:%B} community bookings (not in the pool sheet).")]
+        return (f"<h2>{self.month:%B} so far</h2>" + '<div class="tiles6">'
                 + "".join(f'<div class="tile"><b>{e(a)}</b><span>{e(b)}</span></div>' for a, b in tiles) + "</div>")
 
     def actions(self) -> str:

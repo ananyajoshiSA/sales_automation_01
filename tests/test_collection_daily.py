@@ -369,3 +369,14 @@ def test_tasks_line_reads_due_times_as_utc():
     assert "Docs · due" in line and "11:00" in line and "open, overdue · bank statement" in line
     assert "Old · due" in line and "· done" in line
     assert tasks_line([], cut) == "none"
+
+
+def test_collection_month_is_the_latest_bootcamps_month(tmp_path):
+    import json as js
+    from datetime import date as d_
+    from analytics.collection_daily.facts import collection_month
+    for name, tag in (("w1", "Global Academic Writers Bootcamp Collection - 24th October'26"),
+                      ("w5", "Patent Law & Analysis Bootcamp Collections - 28th November'26")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "meta.json").write_text(js.dumps({"bootcamps": [tag]}))
+    assert collection_month(str(tmp_path)) == d_(2026, 11, 1)

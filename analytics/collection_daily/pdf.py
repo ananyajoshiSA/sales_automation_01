@@ -744,17 +744,18 @@ def build(run_dir: str, day: date, prev_plan: str, out_dir: str, transcripts_not
     rows = morning.plan(leads, judged, day, cut)
     prev = json.load(open(prev_plan))
     pool = os.path.join(run_dir, "bootcamp_pool.xlsx")
-    _, as_of, mis = load_mis(pool, f"{day:%B %Y}")
+    month = facts.collection_month(run_dir) or day.replace(day=1)  # November's bootcamps are still collected on 1 Dec
+    _, as_of, mis = load_mis(pool, f"{month:%B %Y}")
     notes = {"transcripts": transcripts_note, "pool_read": datetime.fromtimestamp(os.path.getmtime(pool), IST).strftime("%d %b %H:%M"),
              "prev_cut": datetime.fromisoformat(prev["cut"]).astimezone(IST).strftime("%a %d %b %H:%M IST")}
     feedback = load_feedback(run_dir)
     os.makedirs(out_dir, exist_ok=True)
     paths = []
-    callerwise = load_callerwise(pool, day) if by_tl or teamwise else []
+    callerwise = load_callerwise(pool, month) if by_tl or teamwise else []
     for s, team in TEAM_ADS.items():
         if side and s != side:
             continue
-        students = load_students(pool, f"{day:%B %Y}", s)
+        students = load_students(pool, f"{month:%B %Y}", s)
         if teamwise:
             path = os.path.join(out_dir, f"Bootcamp collections plan - {team.split(' (')[0]} - {day:%a %d %b %Y}.pdf")
             write_pdf(teamwise_html(s, (leads, rows, prev, cut, day, feedback, (as_of, mis), students, notes), callerwise), path)
