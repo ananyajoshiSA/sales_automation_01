@@ -163,3 +163,16 @@ def test_management_singular_forms():
     from analytics.collection_daily.management import singular
     assert singular("1 leads have paid; 11 leads; 21 leads are; the 1 callers who have had; after 1 real talks") == \
         "1 lead has paid; 11 leads; 21 leads are; the 1 caller who has had; after 1 real talk"
+
+
+def test_management_quiet_day_flags_a_team_wide_stop_not_a_normal_day():
+    from analytics.collection_daily.management import quiet_day
+    t = lambda d, h=11: datetime(2026, 11, d, h, tzinfo=IST) if d <= 30 else datetime(2026, 12, d - 30, h, tzinfo=IST)
+    call = lambda d, out=True, by="Asha": {"t": t(d), "out": out, "by": by}
+    usual = [call(d) for d in range(24, 31) for _ in range(10)]                     # 10 dials a day, 24–30 Nov
+    stop = [call(31)] * 2 + [call(31, out=False)] * 9 + [call(31, by="Outsider")] * 9  # 1 Dec: 2 team dials
+    team = {"Asha"}
+    assert quiet_day([{"calls": usual + stop}], date(2026, 12, 1), team) == (2, 10)
+    normal = [call(31)] * 4                                                         # 40% of a usual day: not a team-wide stop
+    assert quiet_day([{"calls": usual + normal}], date(2026, 12, 1), team) is None
+    assert quiet_day([{"calls": []}], date(2026, 12, 1), team) is None

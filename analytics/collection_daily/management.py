@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import os
+import statistics
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
@@ -108,6 +109,18 @@ def untouched(leads: list[dict], rows: list[tuple], day: date) -> int:
                and not (j.get("waiting_until") or "") > day.isoformat()
                and l["allocated"].astimezone(IST).date() < since
                and (not l["last_dial"] or l["last_dial"].astimezone(IST).date() < since))
+
+
+def quiet_day(leads: list[dict], yday: date, callers: set[str]) -> tuple[int, int] | None:
+    """(yesterday's dials, a usual day's dials) when the whole team hardly dialled yesterday: under 30% of the median
+    of the 7 days before, the data-gap alarm's bar. On 1 Dec 2026 Anmol's team made 27 calls on any lead against 1,143
+    the day before while the rest of the company called as usual; ten callers were then listed for "fewer than 20
+    calls", which blamed each caller for what was a team-wide stop (a day off, a meeting or a dialer problem).
+    Counts the team's own ``callers``' dials, as the team leaders' reports do."""
+    per = Counter(c["t"].astimezone(IST).date() for l in leads for c in l["calls"] if c["out"] and c.get("by") in callers)
+    before = [per[yday - timedelta(days=k)] for k in range(1, 8)]
+    usual = statistics.median(before) if any(before) else 0
+    return (per[yday], round(usual)) if usual and per[yday] < 0.3 * usual else None
 
 
 def leads_dialled(leads: list[dict], caller: str, day: date) -> int:
@@ -205,6 +218,9 @@ class Management:
         from analytics.collection_daily.caller_trend import load_leave, on_leave
         leave = load_leave()
         return any(on_leave(leave, c, d) for c in leave if same_person(c, caller) for d in (self.yday, self.day))
+
+    def quiet_day(self) -> tuple[int, int] | None:
+        return quiet_day(self.leads, self.yday, {c for t in self.by_tl.values() for c in t.callers})
 
     def tl_of(self, caller: str) -> str:
         return next((l["tl"] for l in self.leads if same_person(l["caller"], caller)), "")
@@ -358,6 +374,9 @@ class Management:
                 held[r["owner"]] += r["balance"] or 0
         zero = sorted((o for o, v in cash.items() if v <= 0 and held[o] > 0 and not self.away(o)), key=lambda o: -held[o])
         out = []
+        if quiet := self.quiet_day():
+            out.append(f"<b>The team made only {quiet[0]} calls on collection leads on {self.yday:%A}, against about {quiet[1]} on a usual "
+                       "day.</b> Find out why (a day off, a meeting or a dialer problem) and check that calling is back to normal by 11:00.")
         if zero:
             out.append(f"<b>Speak to the {len(zero)} callers who have had no payment since {e(self.window)}.</b> Ask each one what they "
                        "will collect today. Start with those who have the most money still to collect: "
@@ -489,6 +508,7 @@ class Management:
     def callers(self) -> str:
         rows, cash = [], self.cash_by_caller()
         yd = self.yday.strftime("%A")
+        quiet = self.quiet_day()  # the whole team hardly dialled: low calls are the team's problem, not each caller's
         for tl, t in self.by_tl.items():
             for c in t.callers:
                 if self.away(c):
@@ -501,7 +521,7 @@ class Management:
                 ans = pct(s["answered"], s["dials"]) if s["dials"] else None
                 rn, ro = recovery(self.cw_settled, [c]), recovery(self.cw_oct, [c])
                 why = []
-                if s["dials"] < 20:
+                if s["dials"] < 20 and not quiet:
                     why.append(f"Made {s['dials']} calls on {yd}, fewer than 20.")
                 if s48 is not None and s48 < 80:
                     why.append(f"Had a real talk with only {s48}% of new leads within 48 hours.")
@@ -520,7 +540,9 @@ class Management:
                           (f"Received since {e(self.window)}", "11%"), ("Why", "46%")], rows, {1: "n", 2: "n", 3: "n", 4: "n"})
                    if rows else "<p>No caller is below the limits.</p>")
                 + '<p class="muted">A caller is listed for any of these: fewer than 20 calls in the day; a real talk with under 80% of new leads within '
-                  '48 hours; 4 or more leads not called for 3 days; under 30% of calls answered; recovery 10 or more points below October.</p>')
+                  '48 hours; 4 or more leads not called for 3 days; under 30% of calls answered; recovery 10 or more points below October.'
+                + (f' Calls on {yd} are not held against single callers: the whole team made only {quiet[0]} calls that day (see point 1 '
+                   'of "What to do today").' if quiet else "") + '</p>')
 
     def compliance_box(self) -> str:
         if not self.compliance:
