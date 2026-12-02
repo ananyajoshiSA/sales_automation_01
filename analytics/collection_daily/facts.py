@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections import Counter
 from datetime import date, datetime, timedelta
 
 from analytics.bootcamp_collections import _data, parse_tag
@@ -50,12 +51,55 @@ def weekends(run_dir: str) -> list[tuple[str, str]]:
     return out
 
 
+POOL_MONTHS = "pool_months.json"
+
+
+def pool_months(run_dir: str) -> dict[str, str]:
+    """Bootcamp start day ("2026-11-28") -> the month the pool sheet files it under ("2026-12"), from the run's
+    ``bootcamp_pool.xlsx`` (kept in ``pool_months.json`` beside it). The sheet files a month's last bootcamps under the
+    next month (24 and 31 Oct under November, 28 Nov under December), so a bootcamp's own month is not its month."""
+    pool = os.path.join(run_dir, "bootcamp_pool.xlsx")
+    if not os.path.exists(pool):
+        return {}
+    cache = os.path.join(run_dir, POOL_MONTHS)
+    if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(pool):
+        return json.load(open(cache))
+    from analytics.collections.sheets import read_bootcamp
+    rows, _ = read_bootcamp(pool)
+    votes: dict[str, Counter] = {}
+    for r in rows:
+        if r.get("start_date") and r["month"] != "unknown" and r["month"] <= f"{int(r['start_date'][:4]) + 1}":  # no mistyped years
+            votes.setdefault(r["start_date"], Counter())[r["month"]] += 1
+    out = {d: c.most_common(1)[0][0] for d, c in votes.items()}
+    json.dump(out, open(cache, "w"), indent=1, sort_keys=True)
+    return out
+
+
+def month_of_bootcamp(day: str, months: dict[str, str]) -> str:
+    """The pool sheet's month for a bootcamp day, or the day's own month while the sheet has not filed it."""
+    return months.get(day) or day[:7]
+
+
 def collection_month(run_dir: str) -> date:
-    """The month whose bootcamps the run collects (first day): the month of its latest bootcamp. The pool sheet files
-    the 24 and 31 Oct bootcamps under November too, so the report date's month is wrong after a month ends (1 Dec)."""
+    """The month whose bootcamps the run collects (first day): the pool sheet's month for the run's latest bootcamp.
+    The report date's month is wrong after a month ends (on 1 Dec the 21 Nov bootcamps were still November's), and the
+    bootcamp's own month is wrong for a month's last bootcamps (the user, 2 Dec 2026: the sheet's December MIS starts
+    with the 28 Nov bootcamps, and the reports start from December, with November's open leads at the bottom)."""
     days = [d for _, d in weekends(run_dir)]
-    last = datetime.strptime(max(days), "%Y-%m-%d") if days else None
-    return date(last.year, last.month, 1) if last else None
+    if not days:
+        return None
+    m = month_of_bootcamp(max(days), pool_months(run_dir))
+    return date(int(m[:4]), int(m[5:7]), 1)
+
+
+def mark_months(leads: list[dict], run_dir: str) -> None:
+    """Set each lead's ``month`` (bootcamp: the pool sheet's month; community: the booking month) and ``earlier``
+    (a month before the run's collection month: listed after this month's leads, at the bottom of every report)."""
+    months, cm = pool_months(run_dir), collection_month(run_dir)
+    now = f"{cm:%Y-%m}" if cm else ""
+    for l in leads:
+        l["month"] = l["booked_on"].strftime("%Y-%m") if l.get("community") else month_of_bootcamp(l["bootcamp_day"], months)
+        l["earlier"] = bool(now) and l["month"] < now
 
 
 def read_at(run_dir: str) -> datetime:
@@ -234,6 +278,7 @@ def collect(run_dir: str, cut: datetime) -> list[dict]:
     from analytics.collection_daily import enrolments
     if (pays := enrolments.load(run_dir)) is not None:
         enrolments.apply(out, pays, cut)
+    mark_months(out, run_dir)
     jpath = os.path.join(run_dir, "judgements.json")
     with_agreed(out, json.load(open(jpath)) if os.path.exists(jpath) else {}, cut)
     if os.path.exists(COVER):  # git-ignored: who works under which TL while a TL is away

@@ -176,3 +176,14 @@ def test_management_quiet_day_flags_a_team_wide_stop_not_a_normal_day():
     normal = [call(31)] * 4                                                         # 40% of a usual day: not a team-wide stop
     assert quiet_day([{"calls": usual + normal}], date(2026, 12, 1), team) is None
     assert quiet_day([{"calls": []}], date(2026, 12, 1), team) is None
+
+
+def test_management_mis_from_sheet_counts_like_the_mis_tab():
+    from analytics.collection_daily.management import mis_from_sheet
+    camp = "Bootcamp | Patent Law & Analysis - November 28, November 29, November 30, 2026"
+    row = lambda st, got, bal, price=51000: {"bootcamp_raw": camp, "status": st, "received": got, "balance": bal, "price": price}
+    rows = [row("Disbursed", 51000, 0), row("One shot", 49600, 0, 49600), row("Booking fees received", 2000, 49000),
+            row("Booking fees received", 5000, 46000), row("Drop", 2000, 49000)]
+    (m,) = mis_from_sheet(rows, "Puja / Anmol")
+    assert (m["side"], m["day"], m["all_teams"], m["recovered"], m["pending"], m["dropped"]) == ("Anmol", "2026-11-28", 5, 2, 2, 1)
+    assert (m["recovered_amount"], m["pending_amount"], m["dropped_amount"], m["price"]) == (109600, 95000, 49000, [49600, 51000])

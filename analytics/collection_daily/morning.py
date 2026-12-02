@@ -96,7 +96,8 @@ def plan(leads: list[dict], judged: dict, day: date, cut: datetime | None = None
             p["why"] = j["silent"]
         rows.append((l, j, p))
     far = datetime.max.replace(tzinfo=IST)
-    rows.sort(key=lambda r: (r[0]["caller"], r[2]["group"], r[2]["due"] or far, r[0]["last_real"] or far))
+    # earlier months' open leads after this month's (the user, 2 Dec 2026), each part in the agreed order
+    rows.sort(key=lambda r: (r[0]["caller"], bool(r[0].get("earlier")), r[2]["group"], r[2]["due"] or far, r[0]["last_real"] or far))
     return rows
 
 
@@ -136,8 +137,14 @@ def caller_sheet(wb: Workbook, caller: str, rows: list, day: date, cut: datetime
     put(ws, 3, 1, "Work top to bottom. Save every call's disposition, and after a talk the next call-back time, in LeadSquared. "
                   f"LeadSquared read {cut.astimezone(IST):%d %b %H:%M} IST.", italic=True, wrap=False)
     hdr(ws, 5, [c for c, _ in COLS], [w for _, w in COLS])
+    r = 5
     for i, (l, j, p) in enumerate(rows, 1):
-        r = 5 + i
+        if l.get("earlier") and (i == 1 or not rows[i - 2][0].get("earlier")):
+            r += 1
+            label = " and ".join(sorted({datetime.strptime(x[0]["month"], "%Y-%m").strftime("%B") for x in rows if x[0].get("earlier")}))
+            put(ws, r, 1, f"{label} leads still open ({sum(1 for x in rows if x[0].get('earlier'))}): call them after the leads above, "
+                          "in the same order (follow-ups and payments due first).", bold=True, wrap=False)
+        r += 1
         vals = [i, GROUPS[p["group"]], hm(p["due"], "%d %b %H:%M") if p["due"] else "", l["phone"], l["name"], details(l, j, p),
                 iit(j), f"{l['dials']} / {l['dial_days']}"]
         for c, v in enumerate(vals, 1):
@@ -150,7 +157,8 @@ def team_sheet(wb: Workbook, rows: list, leads: list[dict], day: date, cut: date
     ws = wb.active
     ws.title = "Team summary"
     title(ws, 1, f"Bootcamp collections — {team} — team summary for {day:%a %d %b %Y}", 13)
-    put(ws, 2, 1, f"November bootcamp leads. LeadSquared read {cut.astimezone(IST):%d %b %H:%M} IST. Statuses read from each lead's "
+    put(ws, 2, 1, "This month's bootcamp and community leads first; earlier months' open leads at the bottom of each caller's sheet. "
+                  f"LeadSquared read {cut.astimezone(IST):%d %b %H:%M} IST. Statuses read from each lead's "
                   "calls, transcripts, comments and Notes.", italic=True, wrap=False)
     title(ws, 4, "Open leads to call, by priority group (each lead counted once)")
     cols = ["AD", "Team leader", "Caller", "Open leads (total)"] + [f"{k}. {GROUP_COLS[k]}" for k in GROUPS]
@@ -242,7 +250,7 @@ def build(leads: list[dict], judged: dict, day: date, cut: datetime, out_dir: st
     if caller:
         return books, None
     saved = os.path.join(out_dir, f"plan_{day.isoformat()}.json")
-    mine = {l["lead_id"]: {"caller": l["caller"], "side": l["side"], "group": p["group"], "status": j["status"],
+    mine = {l["lead_id"]: {"caller": l["caller"], "side": l["side"], "group": p["group"], "status": j["status"], "earlier": bool(l.get("earlier")),
                            "why": p["why"], "due": p["due"].isoformat() if p["due"] else None} for l, j, p in rows}
     sides = {l["side"] for l, _, _ in rows}
     kept = {}

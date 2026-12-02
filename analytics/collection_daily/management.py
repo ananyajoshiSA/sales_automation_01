@@ -23,10 +23,10 @@ from datetime import date, datetime, timedelta
 
 from analytics.collection_daily import facts, morning, review
 from analytics.collection_daily.__main__ import judged_on
-from analytics.collection_daily.pdf import (CSS, EXTRA_CSS, TARGET, TEAM_ADS, TeamPDF, e, lakh, load_callerwise, load_feedback,
+from analytics.collection_daily.pdf import (CSS, EXTRA_CSS, TARGET, TEAM_ADS, TeamPDF, e, lakh, load_callerwise, load_feedback, students_of,
                                             objection_kind, pct, promised, route, same_person, table, tl_mis)
 from analytics.collection_reports import write_pdf
-from analytics.collections.pool_mis import load_mis, load_students
+from analytics.collections.pool_mis import course_of, load_mis, load_students
 from analytics.collections.tags import tag_date
 from integrations.timeutil import IST, now_ist
 
@@ -50,6 +50,48 @@ def sheet_rows(path: str, month: str | None, side: str) -> list[dict]:
     key = datetime.strptime(month, "%B %Y").strftime("%Y-%m") if month else None
     rows, _ = read_bootcamp(path)
     return [r for r in rows if (not key or r["month"] == key) and (r.get("vertical") or "").strip() and r["vertical"].lower() in side.lower()]
+
+
+MIS_KEYS = ("all_teams", "recovered", "pending", "dropped", "recovered_amount", "pending_amount")
+
+
+def mis_from_sheet(rows: list[dict], side: str) -> list[dict]:
+    """MIS-shaped rows (one per bootcamp) counted from the Mastersheet the way the MIS tab counts them. Checked on 2 Dec
+    2026 against November's MIS: identical for every bootcamp the MIS had brought up to date, amounts included."""
+    by: dict[str, dict] = {}
+    for r in rows:
+        st = (r["status"] or "").lower()
+        b = by.setdefault(r["bootcamp_raw"], {"side": side.split(" / ")[-1], "name": r["bootcamp_raw"], "course": course_of(r["bootcamp_raw"]),
+                                              "day": tag_date(r["bootcamp_raw"]), "price": None, **{k: 0 for k in MIS_KEYS}, "dropped_amount": 0.0})
+        b["all_teams"] += 1
+        b["recovered"] += st in RECOVERED
+        b["pending"] += st == OPEN
+        b["dropped"] += st == "drop"
+        b["recovered_amount"] += r["received"] or 0
+        b["pending_amount"] += (r["balance"] or 0) if st == OPEN else 0
+        b["dropped_amount"] += (r["balance"] or 0) if st == "drop" else 0
+        if r.get("price"):
+            lo, hi = b["price"] or (r["price"], r["price"])
+            b["price"] = [min(lo, r["price"]), max(hi, r["price"])]
+    return list(by.values())
+
+
+def month_mis(pool: str, month: date, sides) -> tuple[str, list[dict], list[dict], set[str]]:
+    """(as-of, rows, the MIS tab's own rows, sides counted from the Mastersheet). A side whose MIS tab is behind the
+    Mastersheet is counted from the Mastersheet (the user, 2 Dec 2026: the new December MIS showed 0 of 101 recovered
+    and ₹0 collected while the Mastersheet had 26 recovered); the reports say so."""
+    _, as_of, mis = load_mis(pool, f"{month:%B %Y}")
+    out, switched = [], set()
+    for side in sides:
+        mine = [r for r in mis if r["side"].lower() in side.lower()]
+        built = mis_from_sheet(sheet_rows(pool, f"{month:%B %Y}", side), side)
+        key = lambda rs: sorted((r["day"] or "", r["course"], *(round(r[k]) for k in MIS_KEYS)) for r in rs)
+        if built and key(built) != key(mine):
+            out += built
+            switched.add(side)
+        else:
+            out += mine
+    return as_of, out, mis, switched
 
 
 def cash_moves(new: list[dict], old: list[dict]) -> list[tuple[str, str, float]]:
@@ -149,19 +191,25 @@ class Management:
         self.leads = leads
         pool = os.path.join(run_dir, "bootcamp_pool.xlsx")
         self.month = month = facts.collection_month(run_dir) or day.replace(day=1)  # the bootcamps' month, not the report's
-        _, self.as_of, mis = load_mis(pool, f"{month:%B %Y}")
-        self.mis = [r for r in mis if r["side"].lower() in side.lower()]
-        _, self.week_as_of, week = load_mis(week_ago_pool, f"{month:%B %Y}")
+        self.as_of, self.mis, raw, switched = month_mis(pool, month, [side])
+        self.from_sheet = side in switched  # the MIS tab is behind: counted from the Mastersheet
+        self.raw_mis = [r for r in raw if r["side"].lower() in side.lower()]
+        self.before = (month - timedelta(days=1)).replace(day=1)  # the month whose open leads are listed at the bottom
+        try:
+            _, self.week_as_of, week = load_mis(week_ago_pool, f"{month:%B %Y}")
+        except ValueError:  # a week ago the sheet had no tab for this month yet (December's first week)
+            week = []
         self.week = [r for r in week if r["side"].lower() in side.lower()]
         self.cw_now = load_callerwise(pool, month)
         self.cw_settled = settled(self.cw_now, day)
-        self.cw_oct = load_callerwise(pool, (month - timedelta(days=1)).replace(day=1))
-        self.students = load_students(pool, f"{month:%B %Y}", side)
+        self.cw_oct = load_callerwise(pool, self.before)
+        self.students = students_of(pool, month, side)
         self.sheet = sheet_rows(pool, f"{month:%B %Y}", side)
+        self.sheet_before = sheet_rows(pool, f"{self.before:%B %Y}", side)  # still collected: money received counts both
         # every month of the earlier sheet: on 24 Nov ~38 November rows carried a mistyped year (2028-11 … 2098-11), fixed
         # a day later; matched on this month only, they read as new leads and their money was left out
         prev = sheet_rows(prev_pool, None, side)
-        self.moves = cash_moves(self.sheet, prev)
+        self.moves = cash_moves(self.sheet + self.sheet_before, prev)
         self.in_prev = {(r["phone"], r["bootcamp_raw"]) for r in prev}
         read = lambda f: datetime.fromtimestamp(os.path.getmtime(f), IST)
         self.pool_read, self.prev_read = read(pool), read(prev_pool)
@@ -175,8 +223,11 @@ class Management:
         self.data_notes = []
         if gaps := self.pool_vs_mis():
             self.data_notes.append(f"The pool sheet's MIS tab (as of {self.as_of}) is behind its Mastersheet for "
-                                   + "; ".join(gaps) + " (Mastersheet against MIS). Lead counts and money follow the MIS, as in the "
-                                   "team leaders' reports; the bootcamp table and money received follow the Mastersheet.")
+                                   + "; ".join(gaps) + " (Mastersheet against MIS). "
+                                   + ("Until the MIS is updated, this report and the team leaders' reports count leads and money from the "
+                                      "Mastersheet, the way the MIS counts them." if self.from_sheet else
+                                      "Lead counts and money follow the MIS, as in the team leaders' reports; the bootcamp table and money "
+                                      "received follow the Mastersheet."))
         for rows, when in ((sheet_rows(pool, None, side), self.pool_read), (prev, self.prev_read)):
             if bad := wrong_year(rows):
                 self.data_notes.append(f"The pool sheet downloaded {when:%a %d %b %H:%M} has {len(bad)} rows with a mistyped year (after "
@@ -189,7 +240,7 @@ class Management:
                                        f"{month:%B} figures until the sheet files them.")
         self.compliance = [c for c in compliance if c.get("side") == side]
         args = (leads, self.rows, {"day": "", "leads": {}}, self.cut, day, load_feedback(run_dir),
-                (self.as_of, mis), self.students, {"transcripts": "", "pool_read": "", "prev_cut": ""})
+                (self.as_of, self.mis), self.students, {"transcripts": "", "pool_read": "", "prev_cut": ""})
         self.team = TeamPDF(side, *args)
         # leads paid in full per the pool sheet but still open in LeadSquared, counted as enrolled when asked (the user,
         # 28 Nov 2026); the checks allow for exactly these against the team leaders' reports
@@ -227,15 +278,16 @@ class Management:
 
     def cash_by_caller(self) -> Counter:
         """Rupees since the previous day's sheet for every caller holding November leads in the sheet (0 included)."""
-        c = Counter({r["owner"]: 0 for r in self.sheet if r["owner"]})
+        c = Counter({r["owner"]: 0 for r in self.sheet + self.sheet_before if r["owner"]})
         for owner, _, amt in self.moves:
             c[owner] += amt
         return c
 
-    def camps(self) -> list[dict]:
-        """One row per bootcamp: leads, recovered, open leads and rupees, cash since the previous sheet, who holds the open money."""
+    def camps(self, sheet: list[dict] | None = None) -> list[dict]:
+        """One row per bootcamp (this month's, or ``sheet``'s): leads, recovered, open leads and rupees, cash since the
+        previous sheet, who holds the open money."""
         by: dict[str, dict] = {}
-        for r in self.sheet:
+        for r in self.sheet if sheet is None else sheet:
             b = by.setdefault(r["bootcamp_raw"], {"name": short(r["bootcamp_raw"]), "day": tag_date(r["bootcamp_raw"]) or "", "n": 0,
                                                   "rec": 0, "open": 0, "open_rs": 0.0, "cash": 0.0, "holders": defaultdict(lambda: [0, 0.0]),
                                                   "tracked": 0})
@@ -284,14 +336,14 @@ class Management:
     # -- numbers shared by the pages and the checks -----------------------------------------------------------------
     def tl_numbers(self, t: TeamPDF) -> dict:
         ls = t.leads
-        past = [l for l in ls if self.cut > l["deadline"]]
+        met48, past48 = t.score48()  # this month's leads, as in the team leader's report
         st = Counter()
         for c in t.callers:
             st.update(t.stats.get(c, Counter()))
         talked = [j for l, j, _ in t.rows if l["real_talks"]]
         g = self.money_groups(t)
         _, _, _, paid = t.today_groups()
-        return {"open": len(t.rows), "enrolled": st["enrolled"], "met48": sum(l["met48"] for l in past), "past48": len(past),
+        return {"open": len(t.rows), "enrolled": st["enrolled"], "met48": met48, "past48": past48,
                 "dials": st["dials"], "real": st["real"], "fu_kept": st["fu_kept"], "fu_due": st["fu_due"],
                 "in_unreturned": st["in_unreturned"], "in_missed": st["in_missed"],
                 "saved": sum(1 for l in ls for f in l["follow_ups"] if f.get("source", "lsq") == "lsq" and f["set_at"].astimezone(IST).date() == self.yday),
@@ -322,7 +374,6 @@ class Management:
 
     def pool_vs_mis(self) -> list[str]:
         """Bootcamps where the pool sheet's Mastersheet and its MIS tab disagree (the MIS is refreshed less often)."""
-        from analytics.collections.pool_mis import course_of
         by: dict = defaultdict(Counter)
         for r in self.sheet:
             st = (r["status"] or "").lower()
@@ -332,7 +383,7 @@ class Management:
             b["pending"] += st == OPEN
             b["rupees"] += r["received"] or 0
         out = []
-        for m in self.mis:
+        for m in self.raw_mis:
             b = by.pop((m["day"], m["course"]), Counter())
             diff = [f"{k} {b[k]:,.0f} against {v:,.0f}" for k, v in
                     (("leads", m["all_teams"]), ("dropped", m["dropped"]), ("pending", m["pending"]))  # new payments: the cash section
@@ -352,16 +403,18 @@ class Management:
         now = [r for r in self.mis if r["name"] in names]
         wk = pct(sum(r["recovered"] for r in self.week), sum(r["all_teams"] for r in self.week))
         nw = pct(sum(r["recovered"] for r in now), sum(r["all_teams"] for r in now))
-        com = [l for l in self.leads if l.get("community")]
+        com = [l for l in self.leads if l.get("community") and not l.get("earlier")]
         tiles = [(f"{s['rec']} of {s['n']} leads recovered ({pct(s['rec'], s['n'])}%)",
-                  f"Target {TARGET}%. A week ago, the same bootcamps were at {wk}%; now they are at {nw}%."),
+                  f"Target {TARGET}%. " + (f"A week ago, the same bootcamps were at {wk}%; now they are at {nw}%." if self.week else
+                                          f"The pool sheet had no {self.month:%B} figures a week ago.")),
                  (f"{need} more leads to recover", f"to reach {TARGET}% by {end:%a %d %b}: about {math.ceil(need / days_left)} a day for {days_left} days."
                   if days_left > 0 else f"to reach {TARGET}% for {self.month:%B}'s bootcamps. {self.month:%B} has ended; these leads are still being collected."),
                  (f"{lakh(s['got'])} collected", f"out of {lakh(s['price'])} for {self.month:%B}'s bootcamps ({pct(s['got'], s['price'])}%)."),
                  (f"{lakh(s['open_rs'])} still to collect", f"from {s['open']} leads who have paid only the booking fee. Another "
                   f"{lakh(s['inst_rs'])} is due on {s['inst']} instalment plans."),
                  (f"{s['drop']} leads dropped", f"{lakh(s['drop_rs'])} lost on {self.month:%B}'s bootcamps."),
-                 (f"{sum(l['enrolled'] for l in com)} of {len(com)} community leads enrolled", f"{self.month:%B} community bookings (not in the pool sheet).")]
+                 (f"{sum(l['enrolled'] for l in com)} of {len(com)} community leads enrolled", f"{self.month:%B} community bookings (not in the pool sheet).")
+                 if com else ("No community leads yet", f"No {self.month:%B} community bookings in the community sheet yet.")]
         return (f"<h2>{self.month:%B} so far</h2>" + '<div class="tiles6">'
                 + "".join(f'<div class="tile"><b>{e(a)}</b><span>{e(b)}</span></div>' for a, b in tiles) + "</div>")
 
@@ -405,13 +458,18 @@ class Management:
             per = Counter(l["tl"] for l in fresh)
             out.append(f"<b>{len(fresh)} leads given to callers on {self.yday:%A} had not been called by {self.cut.astimezone(IST):%H:%M} today</b> ("
                        + ", ".join(f"{k} in {e(tl)}'s team" for tl, k in per.most_common()) + f"). Get them called by {max(11, self.cut.astimezone(IST).hour + 2, now_ist().hour + 1):02d}:00.")
+        late = [g for t in self.by_tl.values() for g in t.today_groups(t.earlier_rows)[0]]
+        if late:  # earlier months' money due today, after this month's points (the user, 2 Dec 2026)
+            rs = sum(self.by_tl[l["tl"]].balance(l) or 0 for l, *_ in late)
+            out = out[:4] + [f"<b>{len(late)} {self.before:%B} leads ({lakh(rs)}) promised to pay by today, or are late.</b> They are at the "
+                             "bottom of each team leader's report; ask how many have paid by 13:00."]
         return '<h2>What to do today</h2><ol class="acts">' + "".join(f"<li>{x}</li>" for x in out[:5]) + "</ol>"
 
     def worked(self) -> str:
         cash = self.cash_by_caller()
         total = sum(a for *_, a in self.moves)
         best = [(o, v) for o, v in cash.most_common() if v > 0]
-        camps = sorted(self.camps(), key=lambda b: -b["cash"])
+        camps = sorted(self.camps() + self.camps(self.sheet_before), key=lambda b: -b["cash"])
         enrolled = Counter(l["caller"] for l in self.leads if review.on(l.get("enrolled_at"), self.yday))
         good = [("Money received", f"{lakh(total)} since {e(self.window)}"),
                 ("Brought in the most", ", ".join(f"{e(first(o))} {lakh(v)}" for o, v in best[:4]) or "No one"),
@@ -455,10 +513,10 @@ class Management:
                 row(f"Follow-ups due on {yd} (saved in LeadSquared or agreed on a call) made on time", "all", lambda x: red(f"{x['fu_kept']} of {x['fu_due']}", x["fu_kept"] < x["fu_due"])),
                 row("Leads who talked and agreed how they will pay", "",
                     lambda x: f"{pct(x['agreed'], x['talked'])}% <span class=muted>({x['agreed']} of {x['talked']})</span>"),
-                row("Recovery on the bootcamps of 24 and 31 Oct", "October or better",
+                row(f"Recovery on {self.month:%B}'s bootcamps held {SETTLED_DAYS // 7}+ weeks ago", f"{self.before:%B} or better",
                     lambda x: red(f"{x['rec_old']}%" if x["rec_old"] is not None else "—",
                                   x["rec_old"] is not None and x["rec_oct"] is not None and x["rec_old"] < x["rec_oct"] - 5)),
-                row("Recovery in October, same callers (final)", "", lambda x: f"{x['rec_oct']}%" if x["rec_oct"] is not None else "—")]
+                row(f"Recovery in {self.before:%B}, same callers", "", lambda x: f"{x['rec_oct']}%" if x["rec_oct"] is not None else "—")]
         return ("<h2>How each team leader's team is doing</h2>"
                 + table([("", "34%")] + [(e(tl) + (" (on leave)" if self.away(tl) else ""), "16%") for tl in tls] + [("Aim", "18%")], rows,
                         {i: "n" for i in range(1, len(tls) + 1)})
@@ -466,8 +524,8 @@ class Management:
                   '<li>A real talk is an answered call of 2 minutes or more.</li>'
                   '<li>"Not called for 3 days or more" counts open leads, given at least 3 days ago, that are not cold or waiting for a later date.</li>'
                   '<li>"Agreed how they will pay" counts leads who talked and are Hot, or have chosen a loan, card or UPI. A cold lead never counts.</li>'
-                  f'<li>Recovery uses the bootcamps held at least {SETTLED_DAYS // 7} weeks ago, so it can be compared with October\'s final figure. '
-                  'Newer bootcamps are still being collected. Red means 5 or more points below October.</li></ul>')
+                  f'<li>Recovery uses the bootcamps held at least {SETTLED_DAYS // 7} weeks ago, so it can be compared with {self.before:%B}\'s figure '
+                  f'("—" until a {self.month:%B} bootcamp is that old). Newer bootcamps are still being collected. Red means 5 or more points below {self.before:%B}.</li></ul>')
 
     def money(self) -> str:
         rows, tot = [], {"due": [], "refund": [], "loan": [], "week": Counter()}
@@ -530,7 +588,7 @@ class Management:
                 if ans is not None and s["dials"] >= 20 and ans < 30:
                     why.append(f"Only {ans}% of calls were answered.")
                 if rn is not None and ro is not None and rn <= ro - 10:
-                    why.append(f"Recovery on the 24 and 31 Oct bootcamps is {rn}%, against {ro}% in October.")
+                    why.append(f"Recovery on {self.month:%B}'s bootcamps held {SETTLED_DAYS // 7}+ weeks ago is {rn}%, against {ro}% in {self.before:%B}.")
                 if why:
                     got = sum(v for o, v in cash.items() if same_person(o, c))
                     rows.append([f"<b>{e(c)}</b><br><span class=muted>{e(tl)}</span>", str(s["dials"]), str(leads_dialled(self.leads, c, self.yday)),
@@ -540,7 +598,7 @@ class Management:
                           (f"Received since {e(self.window)}", "11%"), ("Why", "46%")], rows, {1: "n", 2: "n", 3: "n", 4: "n"})
                    if rows else "<p>No caller is below the limits.</p>")
                 + '<p class="muted">A caller is listed for any of these: fewer than 20 calls in the day; a real talk with under 80% of new leads within '
-                  '48 hours; 4 or more leads not called for 3 days; under 30% of calls answered; recovery 10 or more points below October.'
+                  f'48 hours; 4 or more leads not called for 3 days; under 30% of calls answered; recovery 10 or more points below {self.before:%B}.'
                 + (f' Calls on {yd} are not held against single callers: the whole team made only {quiet[0]} calls that day (see point 1 '
                    'of "What to do today").' if quiet else "") + '</p>')
 
@@ -589,15 +647,52 @@ class Management:
                "Other": "gave another reason"}
 
     def patterns(self) -> str:
-        ob = Counter(objection_kind(j.get("objection")) for _, j, _ in self.rows if j.get("objection") and j["status"] in ("counsel", "cold"))
-        st = Counter(j["status"] for _, j, _ in self.rows)
+        rows = [r for r in self.rows if not r[0].get("earlier")]  # this month's leads; earlier ones have their own section
+        ob = Counter(objection_kind(j.get("objection")) for _, j, _ in rows if j.get("objection") and j["status"] in ("counsel", "cold"))
+        st = Counter(j["status"] for _, j, _ in rows)
         reasons = [f"{v} {self.REASONS.get(k, k.lower())}" for k, v in ob.most_common()]
         said = (", ".join(reasons[:-1]) + " and " + reasons[-1]) if len(reasons) > 1 else "".join(reasons)
         return ("<h2>What leads are telling us</h2><ul>"
-                f"<li>Of the {len(self.rows)} open leads, {st['hot']} are ready to pay, {st['counsel']} need more counselling, {st['connected']} have "
+                f"<li>Of the {len(rows)} open {self.month:%B} leads, {st['hot']} are ready to pay, {st['counsel']} need more counselling, {st['connected']} have "
                 f"talked but have not discussed payment, {st['callback']} asked us to call back, {st['notconnected']} have not picked up yet and "
                 f"{st['cold']} have gone cold.</li>"
                 f"<li>Of the {sum(ob.values())} leads who need more counselling or have gone cold and gave a reason: {e(said)}.</li></ul>")
+
+    def earlier(self) -> str:
+        """Earlier months' open leads, at the bottom (the user, 2 Dec 2026): per team leader the leads and money still open,
+        money due today, refund asks and leads paid in full per the sheet, from the same rows as the last section of each
+        team leader's report; then the earlier month's bootcamps with money still to collect."""
+        rows, tot = [], Counter()
+        for tl, t in self.by_tl.items():
+            if not t.earlier_rows:
+                continue
+            pay, _, brink, paid = t.today_groups(t.earlier_rows)
+            refund = [r for r in brink if r[3].startswith("Asked for a refund")]
+            bal = lambda rs: sum(t.balance(r[0]) or 0 for r in rs)
+            x = {"n": len(t.earlier_rows), "rs": bal(t.earlier_rows), "hot": sum(1 for _, j, _ in t.earlier_rows if j["status"] == "hot"),
+                 "pay": len(pay), "pay_rs": bal(pay), "ref": len(refund), "ref_rs": bal(refund), "paid": len(paid)}
+            tot.update(x)
+            rows.append([f"<b>{e(tl)}</b>", f"{x['n']} · {lakh(x['rs'])}", str(x["hot"]), f"{x['pay']} · {lakh(x['pay_rs'])}",
+                         f"{x['ref']} · {lakh(x['ref_rs'])}", str(x["paid"])])
+        if not rows:
+            return ""
+        rows.append(["<b>Whole team</b>", f"<b>{tot['n']} · {lakh(tot['rs'])}</b>", f"<b>{tot['hot']}</b>", f"<b>{tot['pay']} · {lakh(tot['pay_rs'])}</b>",
+                     f"<b>{tot['ref']} · {lakh(tot['ref_rs'])}</b>", f"<b>{tot['paid']}</b>"])
+        camps, open_camps = [], sorted((b for b in self.camps(self.sheet_before) if b["open"]), key=lambda b: -b["open_rs"])
+        rest = open_camps[5:]  # the five with the most money still to collect; the rest added up, to stay within three pages
+        for b in open_camps[:5]:
+            top = sorted(b["holders"].items(), key=lambda h: -h[1][1])[:3]
+            camps.append([f"<b>{e(b['name'])}</b>", f"{pct(b['rec'], b['n'])}%", f"{b['open']} · {lakh(b['open_rs'])}",
+                          red(lakh(b["cash"]), b["cash"] <= 0), ", ".join(f"{e(first(o))} {h[0]} ({lakh(h[1])})" for o, h in top) or "—"])
+        return (f"<h2>{self.before:%B} leads still open</h2>"
+                + table([("Team leader", "18%"), ("Open leads · ₹ to collect", "18%"), ("Hot", "8%"), ("Promised by today, or late", "20%"),
+                         ("Asked for a refund or to cancel", "20%"), ("Paid in full, still open in LeadSquared", "16%")], rows, {i: "n" for i in range(1, 6)})
+                + (table([("Bootcamp", "28%"), ("Recovered", "10%"), ("Still to collect (leads · ₹)", "16%"), (f"Received since {e(self.window)}", "14%"),
+                          ("Callers with the most to collect: leads (₹)", "32%")], camps, {i: "n" for i in range(1, 4)}) if camps else "")
+                + (f'<p class="muted">{len(rest)} more {self.before:%B} bootcamps have {sum(b["open"] for b in rest)} leads and '
+                   f'{lakh(sum(b["open_rs"] for b in rest))} still to collect.</p>' if rest else "")
+                + f'<p class="muted">These leads are listed, money due today first, in the last section of each team leader\'s report and at '
+                  f'the bottom of each caller\'s Excel list. Balances are from the pool sheet ({self.before:%B} bootcamps) and the community sheet.</p>')
 
     def html(self, checked: str = "") -> str:
         head = (f'<div class="band"><small>Collections · {e(TEAM_ADS[self.side])} · for {e(HEADS[self.side])}</small>'
@@ -608,7 +703,7 @@ class Management:
         p1 = '<div class="page">' + head + notes + self.actions() + self.glance() + self.worked() + "</div>"
         # pages 2 and 3 flow as one, so a team with more team leaders or bootcamps still fits on three pages
         p2 = ('<div class="page">' + self.scorecard() + self.money() + self.bootcamps() + self.callers() + self.compliance_box()
-              + self.records() + self.patterns() + "</div>")
+              + self.records() + self.patterns() + self.earlier() + "</div>")
         p3 = ""
         return singular(f'<!doctype html><html><head><meta charset="utf-8"><title>Where to act</title>'
                         f"<style>{CSS}{EXTRA_CSS}{MGMT_CSS}</style></head><body>{p1}{p2}{p3}</body></html>")

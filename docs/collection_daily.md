@@ -157,6 +157,29 @@ where-to-act report. Anmol's team keeps LeadSquared only.
 - While a TL is away, `data/coll_daily/cover.json` (git-ignored) moves their callers to another TL:
   `{"caller": {"tl": "...", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}}`. Leave days are in `data/coll_daily/leave.json`.
 
+## A new month: this month first, last month's open leads at the bottom (2 Dec 2026)
+
+The user, 2 Dec 2026: "Dec MIS has been added to the pool sheet. For the next report, start from the new month. Any
+pending/hot/warm leads from the previous month should be kept at the bottom of the report."
+
+- **A lead's month is the pool sheet's month** for its bootcamp (`facts.pool_months`, kept in `pool_months.json` in the
+  run folder), not the bootcamp's date: the sheet files a month's last bootcamps under the next month (24 and 31 Oct
+  under November, 28 Nov under December). A community lead's month is its booking month. The run's month is the
+  month of its latest bootcamp (`facts.collection_month`); leads of an earlier month are marked `earlier`.
+- **Call list:** each caller's sheet lists this month's leads first, then a divider row and the earlier months' open
+  leads, in the same order of groups. `plan_<day>.json` keeps every open lead, with `earlier`.
+- **Team leader PDFs:** the tiles, the lists, the 48-hour score and the money pages are this month's; the last section
+  lists the earlier months' open leads (money due today, call-backs, leads about to drop, paid in full per the sheet,
+  then the rest, Hot first). Yesterday's calls still count on every open collection lead.
+- **Where to act:** this month's figures; money received counts both months' bootcamps; the last point of "What to do
+  today" is last month's money due today; the closing section gives last month's open leads per team leader and the
+  five bootcamps with the most money still to collect.
+- **When the MIS tab is behind the Mastersheet** (a new month's MIS showed 0 of 101 recovered on 2 Dec while the
+  Mastersheet had 26), that team's month figures are counted from the Mastersheet the way the MIS counts them
+  (`management.month_mis`; identical to November's MIS wherever it was up to date), and both reports say so.
+- Fetch the community sheet with both months in `community/months.json` (for example `["2026-11", "2026-12"]`), so last
+  month's open community leads stay on the lists.
+
 ## Community leads (added 21 Nov 2026)
 
 The lists and PDFs also carry community collection leads, named "Lead (Community)". Put them in the run folder's

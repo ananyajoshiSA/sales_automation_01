@@ -380,3 +380,26 @@ def test_collection_month_is_the_latest_bootcamps_month(tmp_path):
         (tmp_path / name).mkdir()
         (tmp_path / name / "meta.json").write_text(js.dumps({"bootcamps": [tag]}))
     assert collection_month(str(tmp_path)) == d_(2026, 11, 1)
+
+
+def test_earlier_months_leads_go_last_in_each_callers_list(tmp_path):
+    day = date(2026, 12, 3)
+    leads = [open_lead("1", month="2026-11", earlier=True, next_follow_up=ist("2026-12-03 11:00")),  # a follow-up, but November's
+             open_lead("2", month="2026-12", earlier=False), open_lead("3", month="2026-12", earlier=False, real=0,
+                                                                       deadline=ist("2026-12-04 20:00"))]
+    judged = {"1": {"status": "hot"}, "2": {"status": "connected"}, "3": {"status": "notconnected"}}
+    rows = morning.plan(leads, judged, day)
+    assert [l["lead_id"] for l, _, _ in rows] == ["3", "2", "1"]
+    leads = [l | {"allocated": ist("2026-11-29 10:00")} for l in leads]
+    books, saved = morning.build(leads, judged, day, ist("2026-12-03 08:55"), str(tmp_path))
+    ws = load_workbook(books[0])["Ankita"]
+    col = [ws.cell(row=r, column=1).value for r in range(6, 10)]
+    assert col[:2] == [1, 2] and col[2].startswith("November leads still open (1)") and col[3] == 3
+    assert json.load(open(saved))["leads"]["1"]["earlier"] is True
+
+
+def test_lead_month_follows_the_pool_sheet_not_the_bootcamp_date():
+    months = {"2026-10-24": "2026-11", "2026-11-21": "2026-11", "2026-11-28": "2026-12"}
+    assert facts.month_of_bootcamp("2026-11-28", months) == "2026-12"
+    assert facts.month_of_bootcamp("2026-10-24", months) == "2026-11"
+    assert facts.month_of_bootcamp("2026-12-05", months) == "2026-12"  # not filed by the sheet yet: its own month

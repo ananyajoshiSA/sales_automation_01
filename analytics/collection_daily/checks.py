@@ -127,5 +127,6 @@ def against_morning(m, out_dir: str) -> tuple[int, list[str]]:
     same("bootcamp table · leads still to collect", sum(b["open"] for b in camps), s["open"])
     same("bootcamp table · money still to collect", sum(b["open_rs"] for b in camps), s["open_rs"])
     same("money received · callers add up to the team", sum(m.cash_by_caller().values()), sum(a for *_, a in m.moves))
-    same("money received · bootcamps add up to the team", sum(b["cash"] for b in camps), sum(a for *_, a in m.moves))
+    # money received counts this month's bootcamps and the month before's, which are still collected
+    same("money received · bootcamps add up to the team", sum(b["cash"] for b in camps + m.camps(m.sheet_before)), sum(a for *_, a in m.moves))
     return n, wrong

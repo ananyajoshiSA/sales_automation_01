@@ -108,6 +108,24 @@ def table(head: list[tuple[str, str]], rows: list[list], cls: dict[int, str] | N
     return f"<table><tr>{h}</tr>{''.join(body)}</table>"
 
 
+def month_name(m: str) -> str:
+    """"2026-11" -> "November"."""
+    return datetime.strptime(m, "%Y-%m").strftime("%B")
+
+
+def students_of(pool: str, month: date, side: str) -> dict[str, dict]:
+    """The pool sheet's students of ``month`` and the month before, by phone (this month's row wins): November's leads
+    are still collected, at the bottom of the reports, once the sheet has moved to December."""
+    before = (month - timedelta(days=1)).replace(day=1)
+    out = {}
+    for m in (before, month):
+        try:
+            out.update(load_students(pool, f"{m:%B %Y}", side))
+        except ValueError:  # the sheet has no tab for that month
+            pass
+    return out
+
+
 def lead_cell(l: dict) -> str:
     return f'<b>{e(l["name"] or "—")}</b> <span class="ph">{e(l["phone"])}</span><br><span class="muted">{e(l["caller"])} · {e(l["bootcamp"])}</span>'
 
@@ -178,7 +196,13 @@ class TeamPDF:
         self.team = TEAM_ADS[side] + (f" · TL {tl}" if tl else "")
         self.leads = [l for l in leads if l["side"] == side and (not tl or l["tl"] == tl)]
         self.by_id = {l["lead_id"]: l for l in self.leads}
-        self.rows = [r for r in rows if r[0]["side"] == side and (not tl or r[0]["tl"] == tl)]
+        mine_rows = [r for r in rows if r[0]["side"] == side and (not tl or r[0]["tl"] == tl)]
+        # this month's leads in every list; earlier months' open leads only in the last section (the user, 2 Dec 2026)
+        self.rows = [r for r in mine_rows if not r[0].get("earlier")]
+        self.earlier_rows = [r for r in mine_rows if r[0].get("earlier")]
+        months = sorted({l.get("month") or "" for l in self.leads} - {""})
+        self.now_name = month_name(months[-1]) if months else ""
+        self.before_name = " and ".join(month_name(m) for m in sorted({r[0]["month"] for r in self.earlier_rows}))
         self.cut, self.day, self.yday = cut, day, day - timedelta(days=1)
         # a list built for another day (none was built for the previous day) is not compared with the previous day's calls
         self.has_list = prev.get("day") == self.yday.isoformat()
@@ -211,7 +235,7 @@ class TeamPDF:
         return t
 
     def score48(self) -> tuple[int, int]:
-        past = [l for l in self.leads if self.cut > l["deadline"]]
+        past = [l for l in self.leads if self.cut > l["deadline"] and not l.get("earlier")]  # this month's leads
         return sum(l["met48"] for l in past), len(past)
 
     # -- pages --------------------------------------------------------------------------------------------------
@@ -226,11 +250,14 @@ class TeamPDF:
                  (str(len(enrolled)), f"enrolled on {self.yday:%A} ({self.enrol_src})"),
                  (f"{y['real']} of {y['dials']}", f"real talks (2 min+) of dials on {self.yday:%A}"),
                  (f"{pct(met, past)}%", f"48-hour score: real talk within 48 h, {met} of {past} leads past their deadline (target 90%)"),
-                 (f"{len(self.rows)}", f"open leads to call today · {g[1]} follow-ups first, {g[2]} on the 48-hour clock")]
+                 (f"{len(self.rows)}", f"open leads to call today · {g[1]} follow-ups first, {g[2]} on the 48-hour clock"
+                  + (f" · plus {len(self.earlier_rows)} {self.before_name} leads still open (last section)" if self.earlier_rows else ""))]
         contents = [f"{self.yday:%A} review: what worked, what didn't, missed opportunities", "Priority leads for today",
                     "What you check, and when", "Team overview", "Feedback to give each caller", "48-hour tracker",
-                    "Money and the payment pipeline", "Objections and the IIT add-on", "Leads going cold, waiting list, records to fix",
-                    "The day, hour by hour · on every call"]
+                    "Money and the payment pipeline", "Objections and the IIT add-on", "Leads going cold, waiting list, records to fix"]
+        if self.earlier_rows:
+            contents.append(f"{self.before_name} leads still open")
+        contents.append("The day, hour by hour · on every call")
         return ('<div class="page"><div class="band"><small>Bootcamp collections · ' + e(self.team) + " · for "
                 + e(", ".join(self.ads)) + f' (AD) and the team leaders</small><h1>Call plan for {self.day:%A %d %B %Y}</h1>'
                 f'<p>A review of {self.yday:%A} first, then today\'s priority leads and checks, each caller\'s feedback, the 48-hour '
@@ -240,7 +267,8 @@ class TeamPDF:
                    "<h2>Contents</h2><ol>" + "".join(f"<li>{e(c)}</li>" for c in contents) + "</ol>")
                 + f'<p class="muted">Data: LeadSquared read {self.cut.astimezone(IST):%a %d %b %H:%M} IST (calls, stage comments, disposition notes and '
                 f'call-back times, comment fields, Notes). {self.notes.get("transcripts", "")} Bootcamp pool sheet MIS of {self.mis_as_of}, '
-                f'downloaded {self.notes.get("pool_read", "")} IST. Only calls to November bootcamp collection leads and November community collection leads (marked "(Community)") are counted. '
+                f'downloaded {self.notes.get("pool_read", "")} IST. Calls to every open collection lead are counted, bootcamp and community (marked "(Community)"); '
+                f'the lists are {e(self.now_name)} leads (the pool sheet\'s {e(self.now_name)} MIS)' + (f', with {e(self.before_name)} leads still open in the last section' if self.earlier_rows else '') + '. '
                 'Statuses, payment plans, objections and the IIT answer are read from each lead\'s calls, transcripts, comments and Notes.</p></div>')
 
     def balance(self, l: dict) -> float | None:
@@ -250,12 +278,13 @@ class TeamPDF:
         s = self.students.get(re.sub(r"\D", "", l["phone"])[-10:])
         return s.get("balance") if s else None
 
-    def today_groups(self) -> tuple[list, list, list, list]:
+    def today_groups(self, rows: list[tuple] | None = None) -> tuple[list, list, list, list]:
         """The act-today groups of page 1 (also counted in the management report, so both show the same numbers):
         will pay today or overdue, call-backs fixed for today, on the brink of dropping, paid in full per the sheet."""
         day = self.day
+        rows = self.rows if rows is None else rows
         pay, booked, brink, paid, seen = [], [], [], [], set()
-        for l, j, p in self.rows:
+        for l, j, p in rows:
             if self.balance(l) == 0:  # the sheet has it fully paid: not a lead to chase, a record to fix
                 paid.append((l, j, p))
                 seen.add(l["lead_id"])
@@ -272,7 +301,7 @@ class TeamPDF:
             elif j["status"] in ("hot", "counsel") and d and d <= day:
                 pay.append((l, j, p, d))
                 seen.add(l["lead_id"])
-        for l, j, p in self.rows:
+        for l, j, p in rows:
             if l["lead_id"] not in seen and p["group"] == 1 and p["due"] and j["status"] in ("hot", "counsel", "connected", "callback"):
                 booked.append((l, j, p))
         pay.sort(key=lambda r: (r[3], r[0]["caller"]))
@@ -554,7 +583,7 @@ class TeamPDF:
             rows.append([e(b), str(len(ls)), str(done), f"{pct(done, len(ls))}%", str(sum(l["dropped"] for l in ls)),
                          lakh(sum(l["received"] for l in ls)), lakh(sum(l["balance"] for l in ls if not l["enrolled"] and not l["dropped"]))])
         done = sum(l["enrolled"] for l in c)
-        rows.append(["<b>Community, November bookings</b>", f"<b>{len(c)}</b>", f"<b>{done}</b>", f"<b>{pct(done, len(c))}%</b>",
+        rows.append([f"<b>Community, {e(' and '.join(month_name(m) for m in sorted({l['month'] for l in c})))} bookings</b>", f"<b>{len(c)}</b>", f"<b>{done}</b>", f"<b>{pct(done, len(c))}%</b>",
                      f'<b>{sum(l["dropped"] for l in c)}</b>', f'<b>{lakh(sum(l["received"] for l in c))}</b>',
                      f'<b>{lakh(sum(l["balance"] for l in c if not l["enrolled"] and not l["dropped"]))}</b>'])
         return ("<h2>Community leads (Community Webinar Collection Sheet)</h2>"
@@ -639,8 +668,45 @@ class TeamPDF:
                 + table([("Lead", "30%"), ("Until", "12%"), ("Last talk", "58%")], wr)
                 + f"<h2>Records to fix ({len(recs)})</h2>"
                 + (table([("Lead", "30%"), ("Found", "30%"), ("Fix", "40%")], recs) if recs else f"<p>LeadSquared stages and the pool sheet{' and the enrolment sheet' if 'sheet' in self.enrol_src else ''} agree for this team.</p>")
-                + (f'<p class="muted">{len(missing)} open LeadSquared leads are not in the pool sheet\'s November list for this team (matched by phone).</p>'
+                + (f'<p class="muted">{len(missing)} open LeadSquared leads are not in the pool sheet\'s {e(self.now_name)} or earlier lists for this team (matched by phone).</p>'
                    if missing else "") + "</div>")
+
+    def earlier(self) -> str:
+        """Earlier months' open leads (the user, 2 Dec 2026: the reports start from the new month; November's pending, hot
+        and warm leads are kept at the bottom): money due today first, then call-backs, leads about to drop, paid in full
+        per the sheet, and the rest by status."""
+        if not self.earlier_rows:
+            return ""
+        rs = lambda x: "—" if x is None else f"₹{x:,.0f}"
+        pay, booked, brink, paid = self.today_groups(self.earlier_rows)
+        seen = {r[0]["lead_id"] for g in (pay, booked, brink, paid) for r in g}
+        order = {k: i for i, k in enumerate(("hot", "counsel", "connected", "callback", "notconnected", "cold"))}
+        rest = sorted((r for r in self.earlier_rows if r[0]["lead_id"] not in seen),
+                      key=lambda r: (order.get(r[1]["status"], 9), -(self.balance(r[0]) or 0), r[0]["caller"]))
+        rows, n = [], 0
+
+        def add(title: str, items: list, step) -> None:
+            nonlocal n
+            if not items:
+                return
+            rows.append(("grp", f"{title} ({len(items)}) · {rs(sum(self.balance(it[0]) or 0 for it in items))} to collect"))
+            for it in items:
+                l, j = it[0], it[1]
+                n += 1
+                rows.append([str(n), lead_cell(l), rs(self.balance(l)), e(morning.STATUS[j["status"]]),
+                             e(f'{j.get("payment") or "—"} · {j.get("last_talk") or "—"}'), e(step(it))])
+        add("Will pay today or already overdue", pay, lambda it: f'{it[3]:%a %d %b}' + (" (overdue)" if it[3] < self.day else " (today)")
+            + f': {it[1].get("next") or "send the link on the call"}')
+        add("Call-backs fixed for today", booked, lambda it: f'{it[2]["due"].astimezone(IST):%H:%M}: {it[1].get("next") or "—"}')
+        add("On the brink of dropping: the team leader calls", brink, lambda it: f'{it[3]}: {it[1].get("next") or "keep the seat; offer instalments"}')
+        add("Paid in full per the sheet, still open in LeadSquared: move to Course Enrolled", paid, lambda it: "Confirm with finance; do not chase")
+        add("Still open, Hot first", rest, lambda it: it[1].get("next") or "—")
+        total = sum(self.balance(r[0]) or 0 for r in self.earlier_rows)
+        return (f'<div class="page"><h1>{e(self.before_name)} leads still open ({len(self.earlier_rows)}) · {rs(total)} to collect</h1>'
+                f'<p class="muted">Leads of the pool sheet\'s {e(self.before_name)} bootcamps and {e(self.before_name)} community bookings that have '
+                f'not paid in full or dropped. They stay on each caller\'s Excel list, below the {e(self.now_name)} leads. Money due today comes first.</p>'
+                + table([("#", "3%"), ("Lead", "25%"), ("Balance", "9%"), ("Status", "11%"), ("Payment plan · last talk", "30%"), ("Do today", "22%")],
+                        rows, {2: "n"}) + "</div>")
 
     def routine(self) -> str:
         day = [("09:45", "Log in; test your line with one call.", "Lists printed; payment links and EMI sheets ready."),
@@ -701,14 +767,15 @@ class TeamPDF:
             return '<div class="page">' + "".join(inner) + "</div>"
         first = self.review_page().replace('<div class="page">', '<div class="page">' + banner, 1)
         return [first, self.priority(), join(self.checks(), self.overview()), self.feedback_page(), self.tracker(), self.money(),
-                join(self.objections(), self.cold_waiting_records())]
+                join(self.objections(), self.cold_waiting_records())] + ([self.earlier()] if self.earlier_rows else [])
 
     def html(self) -> str:
         def join(*parts: str) -> str:  # short sections share a page
             inner = [p.removeprefix('<div class="page">').removesuffix("</div>") for p in parts]
             return '<div class="page">' + "".join(inner) + "</div>"
         pages = [self.cover(), self.review_page(), self.priority(), join(self.checks(), self.overview()), self.feedback_page(),
-                 self.tracker(), self.money(), join(self.objections(), self.cold_waiting_records()), self.routine()]
+                 self.tracker(), self.money(), join(self.objections(), self.cold_waiting_records())] \
+            + ([self.earlier()] if self.earlier_rows else []) + [self.routine()]
         return (f'<!doctype html><html><head><meta charset="utf-8"><title>{e(self.team)} call plan</title>'
                 f'<style>{CSS}{EXTRA_CSS}</style></head><body>{"".join(pages)}</body></html>')
 
@@ -722,7 +789,8 @@ def teamwise_html(side: str, args: tuple, callerwise: list[dict]) -> str:
         t = TeamPDF(side, *args, tl=tl, callerwise=callerwise)
         callers = ", ".join(t.callers)
         banner = (f'<div class="band"><small>{e(team.team)} · AD {e(t.ads[0])}</small><h1>TL {e(tl)}</h1>'
-                  f'<p>{len(t.rows)} open leads · callers: {e(callers)}</p></div>')
+                  f'<p>{len(t.rows)} open leads' + (f' of {e(t.now_name)} · {len(t.earlier_rows)} {e(t.before_name)} leads still open at the end of '
+                  'this section' if t.earlier_rows else "") + f' · callers: {e(callers)}</p></div>')
         parts += t.body(banner)
     parts.append(team.routine())
     return (f'<!doctype html><html><head><meta charset="utf-8"><title>{e(team.team)} call plan</title>'
@@ -745,7 +813,8 @@ def build(run_dir: str, day: date, prev_plan: str, out_dir: str, transcripts_not
     prev = json.load(open(prev_plan))
     pool = os.path.join(run_dir, "bootcamp_pool.xlsx")
     month = facts.collection_month(run_dir) or day.replace(day=1)  # November's bootcamps are still collected on 1 Dec
-    _, as_of, mis = load_mis(pool, f"{month:%B %Y}")
+    from analytics.collection_daily.management import month_mis  # management builds on this module
+    as_of, mis, _, switched = month_mis(pool, month, [s for s in TEAM_ADS if not side or s == side])
     notes = {"transcripts": transcripts_note, "pool_read": datetime.fromtimestamp(os.path.getmtime(pool), IST).strftime("%d %b %H:%M"),
              "prev_cut": datetime.fromisoformat(prev["cut"]).astimezone(IST).strftime("%a %d %b %H:%M IST")}
     feedback = load_feedback(run_dir)
@@ -755,14 +824,16 @@ def build(run_dir: str, day: date, prev_plan: str, out_dir: str, transcripts_not
     for s, team in TEAM_ADS.items():
         if side and s != side:
             continue
-        students = load_students(pool, f"{month:%B %Y}", s)
+        students = students_of(pool, month, s)
+        # a team whose MIS tab is behind is counted from the Mastersheet (management.month_mis); the tiles say which
+        as_of_s = f"{as_of} (the MIS tab is behind: counted from the Mastersheet)" if s in switched else as_of
         if teamwise:
             path = os.path.join(out_dir, f"Bootcamp collections plan - {team.split(' (')[0]} - {day:%a %d %b %Y}.pdf")
-            write_pdf(teamwise_html(s, (leads, rows, prev, cut, day, feedback, (as_of, mis), students, notes), callerwise), path)
+            write_pdf(teamwise_html(s, (leads, rows, prev, cut, day, feedback, (as_of_s, mis), students, notes), callerwise), path)
             paths.append(path)
             continue
         for tl in (sorted({l["tl"] for l in leads if l["side"] == s}) if by_tl else [None]):
-            doc = TeamPDF(s, leads, rows, prev, cut, day, feedback, (as_of, mis), students, notes, tl, callerwise).html()
+            doc = TeamPDF(s, leads, rows, prev, cut, day, feedback, (as_of_s, mis), students, notes, tl, callerwise).html()
             name = team.split(" (")[0] + (f" - TL {tl}" if tl else "")
             # the team PDF keeps its name; per-TL PDFs (Anmol's team, from 23 Nov) are named for the TL
             path = os.path.join(out_dir, (f"Collections plan - {name}" if tl else f"Bootcamp collections plan - {name}") + f" - {day:%a %d %b %Y}.pdf")
