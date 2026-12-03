@@ -1,7 +1,9 @@
 """Which leads to audit for a day, and which of their calls are scored.
 
 A lead counts when its LeadSquared stage changed to "Follow Up For Closure" during IST day D. Its window ends at the
-last such move on D (a call in progress at that moment counts; later calls are never read) and starts at the latest of:
+end of IST day D, so every call with the lead that day is read together, including calls after the move (a counsellor
+often finishes in a second call what the first one started). Calls on later days are never read. The window starts at
+the latest of:
 
 - the last real move into Discovery Call Done before the window end. A move counts as real when an answered call of
   30+ s started in the 2 hours before it; a stage set with no conversation (for example the bulk update of 13 Oct 2026)
@@ -10,8 +12,9 @@ last such move on D (a call in progress at that moment counts; later calls are n
   came back is judged on the calls since it last came in;
 - 30 days before the window end (never further back).
 
-Scored calls: every answered call of 30+ s in the window, read together. The lead is scored only if one of them is a
-real conversation (answered, 120+ s, the shared definition); otherwise it is listed as "moved without a conversation".
+Scored calls: every answered call of 30+ s in the window, read together. The lead is scored only if a call before the
+move is a real conversation (answered, 120+ s, the shared definition); otherwise it is listed as "moved without a
+conversation", even if the counsellor called later that day.
 Background (read, never scored): the calls on the day of that Discovery Call Done move, up to the move.
 
 LeadSquared has no company-wide stage-change list, so the day's leads are found from the stage history of leads now
@@ -82,6 +85,11 @@ def _brief(c: dict | None) -> dict | None:
     return c and {k: c.get(k) for k in ("start_utc", "caller", "duration", "status")}
 
 
+def before_move(c: dict, entry: dict) -> bool:
+    """True for a call that started before the lead's last move into the stage on its day."""
+    return _start(c) < utc(entry["moved_utc"])
+
+
 def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict | None:
     """The audit entry for a lead moved to Follow Up For Closure on ``day``, or None if it wasn't.
 
@@ -90,6 +98,7 @@ def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict |
     if not moves:
         return None
     end, first = moves[-1], moves[0]
+    day_end = day_window(day)[1]
     prev_fu = next((t for t in reversed(dfind.stage_changes_to(history, STAGE)) if t < first), None)
     dcd, any_dcd = real_dcd_move(history, calls, end)
     floor = end - timedelta(days=MAX_DAYS)
@@ -98,8 +107,9 @@ def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict |
     if start < floor:
         start, reason = floor, "30_days"
     mine = sorted((c for c in once(calls) if _start(c)), key=lambda c: c["start_utc"])
-    inside = [c for c in mine if start <= _start(c) < end]
+    inside = [c for c in mine if start <= _start(c) < day_end]
     scored = [c for c in inside if answered(c)]
+    pre_move = [c for c in scored if _start(c) < end]
     background = []
     if dcd:
         d0 = datetime.strptime(dcd.astimezone(IST).strftime("%Y-%m-%d"), "%Y-%m-%d").replace(tzinfo=IST)
@@ -117,10 +127,10 @@ def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict |
              "not_read": {"unanswered": sum(c.get("status") != "Answered" for c in inside),
                           "short": sum(c.get("status") == "Answered" and not answered(c) for c in inside)},
              "note": ". ".join(note)}
-    if not any(real(c) for c in scored):
+    if not any(real(c) for c in pre_move):
         before = [c for c in mine if _start(c) < end and real(c)]
         after = [c for c in mine if _start(c) >= end and real(c)]
-        hint = next((c.get("caller") for c in (scored[::-1] + before[-1:] + after[:1]) if c.get("caller")), None)
+        hint = next((c.get("caller") for c in (pre_move[::-1] + before[-1:] + after[:1]) if c.get("caller")), None)
         entry.update(moved_without_call=True, last_call_before=_brief(before[-1] if before else None),
                      first_call_after=_brief(after[0] if after else None), caller_hint=hint)
     return entry

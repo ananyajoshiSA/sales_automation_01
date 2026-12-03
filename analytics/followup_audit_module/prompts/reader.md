@@ -4,8 +4,9 @@ You are auditing leads whose LeadSquared stage changed to "Follow Up For Closure
 holds:
 
 - `transcript`: first (if any) a BACKGROUND section with the lead's discovery call(s), then the SCORED CALLS: every
-  answered call of 30+ seconds from the window start up to the moment of the move, oldest first, each headed
-  `=== CALL DD-MM HH:MM IST · direction · seconds · caller ===`. Calls after the move are never included.
+  answered call of 30+ seconds from the window start to the end of the day of the move, oldest first, each headed
+  `=== CALL DD-MM HH:MM IST · direction · seconds · caller ===`. Calls made later the same day, after the move, come
+  after a line marking the move; calls on later days are never included.
 - `custom_instructions`: the prompt's CUSTOM INSTRUCTIONS for this lead (the window, what is background). Apply
   them exactly as the prompt's {customInstructions}.
 - `scored_call_labels`: the "DD-MM HH:MM" label of every scored call.
@@ -16,6 +17,9 @@ rules) to the SCORED CALLS read together as one conversation, with these changes
 - Background calls are context only: use them to understand the lead's profile, pain and goals and what was
   promised, but never score them, flag compliance from them, or coach on them. Base scores, flags, red flags and
   coaching on the scored calls only. Name the call (e.g. "in the 28-10 15:49 call") when it helps.
+- The scored calls are ONE conversation split across calls (a short call often finishes what a longer one started).
+  What the counsellor said or the lead answered in any scored call counts as covered: never write that something was
+  missed, not asked or "Not discussed" when another scored call covers it.
 - Judge the lead as it stood at the end of the last scored call; the next 48 hours count from the move.
 - Voicemail, IVR menus, recorded messages, ringback music and one-sided calls (only the counsellor speaks) are not
   conversations: put their labels in `not_a_conversation` and say nothing else about them. If every scored call is

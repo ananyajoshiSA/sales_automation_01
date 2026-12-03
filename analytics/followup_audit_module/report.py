@@ -22,7 +22,7 @@ from analytics.discovery_audit_module import reading as dr
 from analytics.discovery_audit_module.report import (AMBER, CSS, _style, ddmmyyyy, e, mmss, mobile, print_pdf, review_box, review_cell,
                                                      safe, shade_held, when)
 from analytics.followup_audit_module import reading
-from analytics.followup_audit_module.find import REAL_SECS, STAGE, real
+from analytics.followup_audit_module.find import REAL_SECS, STAGE, before_move, real
 from integrations.timeutil import IST, now_ist, utc
 
 MAX_TRIES = 3  # the run for the day itself plus the next two mornings
@@ -94,7 +94,7 @@ def moved_text(entry: dict, result: dict | None = None) -> tuple[str, str]:
     if after:
         return (f"Moved before the call: the first real call came after the move ({when(after)})",
                 "Ask the caller why the stage was moved before the conversation")
-    if entry["calls"]:
+    if any(before_move(c, entry) for c in entry["calls"]):
         return (f"Only short calls (under {REAL_SECS // 60} min) before the move",
                 "Check whether the closing conversation really happened")
     return ("No real call with this lead found at all", "Check whether anyone ever spoke to this lead")
@@ -177,16 +177,18 @@ def trend_lines(caller: str, history: dict[str, list[dict]], this: dict) -> list
 # ------------------------------------------------------------------ PDFs
 
 
-def _li_call(c: dict, nac: set[str] = frozenset()) -> str:
+def _li_call(c: dict, nac: set[str] = frozenset(), entry: dict | None = None) -> str:
     mark = " · NOT A CONVERSATION (voicemail/IVR/one-sided)" if reading.label(c) in nac else (
         " · transcript" if c.get("transcript") else " · no transcript")
+    if entry and not before_move(c, entry):
+        mark += " · after the move, same day"
     return f"<li>{e(reading.ist(c['start_utc'], '%d-%m %H:%M'))} IST · {mmss(c.get('duration') or 0)} · {e(c.get('caller') or 'no caller logged')}{mark}</li>"
 
 
 def lead_pdf_html(r: dict, history: dict, fresh: str) -> str:
     sh, res, p, ent = r["sheet"], r["result"], r["result"]["pdf"], r["entry"]
     nac = set(res.get("not_a_conversation") or [])
-    calls = "".join(_li_call(c, nac) for c in ent["calls"])
+    calls = "".join(_li_call(c, nac, ent) for c in ent["calls"])
     bg = "".join(_li_call(c) for c in ent.get("background") or [])
     nr = ent.get("not_read") or {}
     flag = "" if res["compliance_flags"] == "NONE" else f"<div class=flag>COMPLIANCE FLAG — {e(res['compliance_flags'])}</div>"
@@ -249,7 +251,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
     box = review_box(late, hold.groups(held, keys), "lead")
     head = "<tr><th>Lead</th><th>Caller</th><th>Moved</th><th>What happened</th><th>What to do</th></tr>"
     return f"""<!doctype html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
-<h1>Follow-up Call Audit — {ddmmyyyy(day)}</h1><div class=mut>All teams · leads moved to "{STAGE}" that day · their follow-up calls up to the move read together (from Discovery Call Done or their previous move into the stage, at most 30 days back) · data read {e(fresh)} IST</div>
+<h1>Follow-up Call Audit — {ddmmyyyy(day)}</h1><div class=mut>All teams · leads moved to "{STAGE}" that day · their follow-up calls read together, from Discovery Call Done or their previous move into the stage (at most 30 days back) to the end of the move day · data read {e(fresh)} IST</div>
 {box}<div class=hl><b>For team leaders:</b> {f"{len(crit)} lead{'s' if len(crit) != 1 else ''} heard a prohibited claim; coach those callers today ({e(', '.join(sorted({callers(r['entry']) for r in crit})))})." if crit else "No prohibited claims heard."}
 {f"{len(final)} lead{'s were' if len(final) != 1 else ' was'} moved to closure without a follow-up conversation ({e(', '.join(f'{c} {k}' for c, k in by_mover.most_common()))}): ask the caller why." if final else ""}
 {f"{len(review)} more moved without a conversation are under review (listed separately): don't act on them yet." if review else ""}
@@ -436,16 +438,17 @@ HOW = [
     f"Leads: every lead whose LeadSquared stage changed to \"{STAGE}\" on the day (IST), all teams, found from the stage history "
     f"of every lead now in that stage and edited since the day (and of leads in a later stage called that day or the day before). "
     "LeadSquared was only read, never written to.",
-    f"Calls scored: every answered call of 30+ seconds from the start of the window up to the moment of the move (a call in progress "
-    f"at that moment counts), read together as one conversation, one row per lead. Calls after the move are never read. The window "
+    f"Calls scored: every answered call of 30+ seconds from the start of the window to the end of the day of the move, including calls "
+    f"later that day after the move, read together as one conversation, one row per lead, so what was said in any call counts. Calls "
+    f"on later days are never read. The window "
     f"starts at the latest of: the last move to Discovery Call Done that had an answered call in the 2 hours before it (a stage set "
     f"without a conversation, such as the bulk update of 13 Oct 2026, does not count); the lead's previous move into {STAGE}; and "
     f"30 days before the move (never further back).",
     "Background, not scored: the discovery call (the calls on the day of that Discovery Call Done move, up to the move), so the reader "
     "knows the lead's profile, pain and what was promised. The discovery audit scores that call; it is not scored twice.",
-    f"Moved without a conversation: a lead with no answered call of {REAL_SECS // 60}+ minutes in its window, or whose only such calls were "
-    "voicemail, an IVR menu, a recorded message or one-sided (Claude's reading), is not scored. It is listed with its last real call "
-    "and its first one after the move, so the team leader can ask the caller why.",
+    f"Moved without a conversation: a lead with no answered call of {REAL_SECS // 60}+ minutes in its window before the move, or whose "
+    "only such calls were voicemail, an IVR menu, a recorded message or one-sided (Claude's reading), is not scored, even if it was "
+    "called later that day. It is listed with its last real call and its first one after the move, so the team leader can ask the caller why.",
     "Transcripts: Salesa, searched by the number on each call plus the lead's phone fields, matched to each LeadSquared call by start "
     "time and length (Salesa clocks can be 5 h 30 min off; the call's time is LeadSquared's).",
     "Caller in LeadSquared: the callers on the call records, in order. The stage change is often recorded as \"System\" or done by an "
