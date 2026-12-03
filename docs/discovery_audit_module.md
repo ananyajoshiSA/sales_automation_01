@@ -4,7 +4,7 @@ Reference name: **discovery-audit-module**. Code: `analytics/discovery_audit_mod
 `python -m analytics.discovery_audit_module`. Use this name when asking for changes to this audit.
 
 Every morning, for the day before: every lead (all teams) whose LeadSquared stage changed to
-"Discovery Call Done", with that day's calls **up to the moment of the stage change** read together by Claude against
+"Discovery Call Done", with **all that day's calls** (including calls after the stage change) read together by Claude against
 `analytics/discovery_audit_module/prompts/final_prompt_oct_2026.txt` (relaxed conversion score, IIT check, red flags).
 One reading gives both the 16-column sheet row and a 7-section feedback PDF, so they never disagree.
 
@@ -51,11 +51,13 @@ it waited, so 18 Nov went out a day late and 17 Nov not at all. From now on:
 LeadSquared has no company-wide stage-change list (the bulk read of event 3002 returns no rows) and about 5,000
 leads sit in the stage, so the job reads the day's calls and the day before (bulk, both directions), lists leads now
 in Discovery Call Done or a later pipeline stage edited since the day, and reads the stage history of leads in both.
-A lead counts when it moved into the stage during the IST day. Its calls that day up to the moment of the move are
-audited (a call in progress at that moment counts); calls after the move are follow-ups and are never read. The
-discovery call and the move happen on the same day (user rule, 14 Nov 2026), so a lead with no answered call of 30+ s
-before the move that day is not scored: it goes on the "Moved without a call" tab with its last real call before the
-move (that day or the day before) and its first one after it.
+A lead counts when it moved into the stage during the IST day. All its calls that day are audited together, including
+calls later that day after the move (user rule, 3 Dec 2026: a counsellor often finishes in a second call what the
+first one started, and reading only part of the day made the PDF call things missing that had been said). The reader
+text marks where the move falls and the PDF marks those calls "after the move, same day". Calls on other days are
+never read. The discovery call and the move happen on the same day (user rule, 14 Nov 2026), so a lead with no answered
+call of 30+ s before the move that day is not scored: it goes on the "Moved without a call" tab with its last real
+call before the move (that day or the day before) and its first one after it; a call later that day does not change that.
 
 ## Rules
 

@@ -76,10 +76,13 @@ def lead_key(entry: dict) -> str:
 
 
 def day_text(entry: dict) -> str:
-    """The lead's calls that day up to the stage change, in time order, as the reader sees it."""
-    from analytics.discovery_audit_module.find import ist_hm
-    parts = []
+    """The lead's calls that day, in time order, as the reader sees it; a line marks the stage change when calls follow it."""
+    from analytics.discovery_audit_module.find import before_change, ist_hm
+    parts, later = [], False
     for c in entry["calls"]:
+        if not later and not before_change(c, entry):
+            later = True
+            parts.append(f"----- the move to Discovery Call Done at {ist_hm(entry['stage_changed_utc'])} IST; the calls below came later the same day -----")
         head = f"=== CALL at {ist_hm(c['start_utc'])} IST · {c.get('direction')} · {c.get('status')} · {c.get('duration') or 0} s"
         if c.get("status") != "Answered":
             parts.append(head + " · not answered ===")

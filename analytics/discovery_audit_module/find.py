@@ -7,10 +7,11 @@ LeadSquared has no company-wide list of stage changes (the bulk stage-change rea
 2. leads now in Discovery Call Done or a later pipeline stage and edited since D (lead search);
 3. the stage history of the leads in both lists, keeping those changed to Discovery Call Done on D (IST).
 
-The calls audited are the lead's calls on D up to the moment the stage changed (a call in progress at that moment
-counts). Calls after the change are follow-ups and are never read. The discovery call and the stage change happen on
-the same day, so a lead with no conversation before the change that day is not scored: it is listed as "moved
-without a call", with its last real call before the change (D or D-1) and its first one after it.
+The calls audited are all the lead's calls on D, read together, including calls later that day after the stage change
+(a counsellor often finishes in a second call what the first one started). Calls on other days are never read. The
+discovery call and the stage change happen on the same day, so a lead with no conversation before the change that day
+is not scored: it is listed as "moved without a call", with its last real call before the change (D or D-1) and its
+first one after it; a call later that day does not change that.
 """
 
 from __future__ import annotations
@@ -87,6 +88,12 @@ def _brief(c: dict | None) -> dict | None:
     return c and {k: c.get(k) for k in ("start_utc", "caller", "duration", "status")}
 
 
+def before_change(c: dict, entry: dict) -> bool:
+    """True for a call that started before the lead's move to the stage (always, for an entry without that time)."""
+    t = utc(entry.get("stage_changed_utc"))
+    return not t or utc(c["start_utc"]) < t
+
+
 def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict | None:
     """The audit entry for a lead changed to Discovery Call Done on ``day``, or None if it wasn't."""
     t = changed_on(history, day)
@@ -95,7 +102,7 @@ def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict |
     lid = lead["ProspectID"]
     today = calls_for(lid, calls, day)
     own = [c for c in today if utc(c["start_utc"]) < t]
-    entry = {"lead": lead, "stage_changed_utc": t.strftime("%Y-%m-%d %H:%M:%S"), "calls_day": day, "calls": own, "note": ""}
+    entry = {"lead": lead, "stage_changed_utc": t.strftime("%Y-%m-%d %H:%M:%S"), "calls_day": day, "calls": today, "note": ""}
     if not any(is_conversation(c) for c in own):
         earlier = [c for c in calls_for(lid, calls, prev_day(day)) + own if is_conversation(c)]
         later = [c for c in today if utc(c["start_utc"]) >= t and is_conversation(c)]

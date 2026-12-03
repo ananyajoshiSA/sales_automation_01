@@ -17,7 +17,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from analytics.discovery_audit_module import hold, reading
-from analytics.discovery_audit_module.find import MIN_CONVERSATION_SECS, is_conversation, ist_hm
+from analytics.discovery_audit_module.find import MIN_CONVERSATION_SECS, before_change, is_conversation, ist_hm
 from integrations.timeutil import IST, now_ist, utc
 
 e = lambda s: html.escape(str(s if s is not None else ""))
@@ -67,7 +67,7 @@ def when(c: dict | None) -> str:
 def moved_without_call(entry: dict) -> tuple[str, str]:
     """(what happened, what to do) for a lead moved to the stage with no conversation before the move that day."""
     before, after = entry.get("last_call_before"), entry.get("first_call_after")
-    short = any(c.get("status") == "Answered" for c in entry["calls"])
+    short = any(c.get("status") == "Answered" and before_change(c, entry) for c in entry["calls"])
     if before:  # a conversation before the move that day would have been audited, so this one is from an earlier day
         return (f"Moved a day after the last real call ({when(before)})",
                 "Ask the caller why the stage was moved a day late; the discovery call and the move should be the same day")
@@ -82,7 +82,7 @@ def moved_without_call(entry: dict) -> tuple[str, str]:
 
 def status(entry: dict, folder: str) -> tuple[str, str]:
     """(status, reason) for one lead."""
-    if entry.get("moved_without_call") or not any(is_conversation(c) for c in entry["calls"]):
+    if entry.get("moved_without_call") or not any(is_conversation(c) and before_change(c, entry) for c in entry["calls"]):
         return "MOVED_WITHOUT_CALL", moved_without_call(entry)[0]
     conv = [c for c in entry["calls"] if is_conversation(c)]
     if not any(c.get("transcript") for c in conv):
@@ -194,13 +194,14 @@ def lead_pdf_html(r: dict, history: dict, fresh: str) -> str:
     sh, res, p = r["sheet"], r["result"], r["result"]["pdf"]
     ent = r["entry"]
     calls = "".join(f"<li>{ist_hm(c['start_utc'])} IST · {e(c.get('status'))} · {mmss(c.get('duration') or 0)} · {e(c.get('caller') or 'no caller logged')}"
-                    f"{'' if c.get('status') != 'Answered' else (' · transcript' if c.get('transcript') else ' · no transcript')}</li>" for c in ent["calls"])
+                    f"{'' if c.get('status') != 'Answered' else (' · transcript' if c.get('transcript') else ' · no transcript')}"
+                    f"{'' if before_change(c, ent) else ' · after the move, same day'}</li>" for c in ent["calls"])
     flag = "" if res["compliance_flags"] == "NONE" else f"<div class=flag>COMPLIANCE FLAG — {e(res['compliance_flags'])}</div>"
     bp = "✔ IDENTIFIED" if res["burning_problem"] == "IDENTIFIED" else "✘ NOT IDENTIFIED"
     li = lambda xs: "".join(f"<li>{e(x)}</li>" for x in xs)
     return f"""<!doctype html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
 <h1>CALL FEEDBACK REPORT — LawSikho / SkillArbitrage</h1>
-<div class=mut>Counsellor: {e(sh['Caller Name'])} (LeadSquared: {e(callers(ent))}) · Date: {e(sh['Call Date'])} · calls up to the move to Discovery Call Done, read together</div>
+<div class=mut>Counsellor: {e(sh['Caller Name'])} (LeadSquared: {e(callers(ent))}) · Date: {e(sh['Call Date'])} · all the day's calls read together</div>
 {flag}
 <h2>SECTION 1 — CALL INFORMATION</h2><table>
 <tr><th>Date of call</th><td>{e(sh['Call Date'])}</td><th>Lead name</th><td>{e(sh['Lead Name'])} <span class=mut>(LeadSquared: {e(' '.join(x for x in (ent['lead'].get('FirstName'), ent['lead'].get('LastName')) if x))})</span></td></tr>
@@ -420,7 +421,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
     box = review_box(late, hold.groups(held, keys), "lead")
     head = "<tr><th>Lead</th><th>Caller</th><th>Moved</th><th>What happened</th><th>What to do</th></tr>"
     return f"""<!doctype html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
-<h1>Discovery Call Audit — {ddmmyyyy(day)}</h1><div class=mut>All teams · leads moved to "Discovery Call Done" that day · their calls up to the move read together (later follow-ups left out) · data read {e(fresh)} IST</div>
+<h1>Discovery Call Audit — {ddmmyyyy(day)}</h1><div class=mut>All teams · leads moved to "Discovery Call Done" that day · all their calls that day read together, including calls after the move · data read {e(fresh)} IST</div>
 {box}<div class=hl><b>For team leaders:</b> {f"{len(crit)} lead{'s' if len(crit) != 1 else ''} heard a prohibited claim; coach those callers today ({e(', '.join(sorted({callers(r['entry']) for r in crit})))})." if crit else "No prohibited claims heard."}
 {f"{len(final)} lead{'s were' if len(final) != 1 else ' was'} moved without a call first ({e(', '.join(f'{c} {k}' for c, k in by_mover.most_common()))}): ask the caller why." if final else ""}
 {f"{len(review)} more moved without a call are under review (listed separately): don't act on them yet." if review else ""}
@@ -439,8 +440,8 @@ HOW = [
     "Leads: every lead whose LeadSquared stage changed to \"Discovery Call Done\" on the day (IST), all teams. LeadSquared has no "
     "company-wide list of stage changes, so the day's calls (and the day before) were read, and the stage history of each called lead "
     "now in Discovery Call Done or a later stage was checked. LeadSquared was only read, never written to.",
-    "Calls: every call to the lead that day from 00:00 IST up to the moment the stage changed (a call in progress at that moment "
-    "counts), read together as one conversation (one row per lead). Calls after the change are follow-ups and are not read.",
+    "Calls: every call to the lead that day (00:00 to 24:00 IST), including calls later that day after the stage changed, read "
+    "together as one conversation (one row per lead), so what was said in any call counts. Calls on other days are not read.",
     f"Moved without a call: the discovery call and the stage change happen on the same day, so a lead with no answered call of "
     f"{MIN_CONVERSATION_SECS}+ seconds before the move that day is not scored. It is listed on that tab with its last real call before "
     "the move and its first one after it, so the team leader can ask the caller why.",

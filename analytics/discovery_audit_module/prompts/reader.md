@@ -1,10 +1,12 @@
 # Discovery call audit: how to read one lead's discovery calls
 
 You are auditing leads whose LeadSquared stage changed to "Discovery Call Done". Each pack item is ONE lead and
-holds that lead's calls on one day (IST) up to the moment the stage changed (calls after the change are follow-ups
-and are not included), in time order, separated by `=== CALL at HH:MM IST ... ===` lines. Read every call in full,
-together, as one conversation: a call that dropped and the redial are the same discovery. Calls not answered or without a transcript are listed so you know they happened; say nothing
-about their content.
+holds all that lead's calls on one day (IST), in time order, separated by `=== CALL at HH:MM IST ... ===` lines.
+Calls made later that day, after the stage changed, come after a line marking the move. Read every call in full,
+together, as one conversation: a call that dropped and the redial are the same discovery, and a short call often
+finishes what a longer one started. What the counsellor said or the lead answered in any of the calls counts as
+covered: never write that something was missed, not asked or "Not discussed" when another call that day covers it.
+Calls not answered or without a transcript are listed so you know they happened; say nothing about their content.
 
 Apply THE AUDIT PROMPT below exactly (relaxed conversion score, IIT check, red flags, compliance bar, column
 rules), with these changes for several calls:
