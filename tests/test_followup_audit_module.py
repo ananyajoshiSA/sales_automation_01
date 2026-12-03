@@ -264,6 +264,42 @@ def test_only_the_tagging_counsellors_calls_are_scored_and_another_counsellors_a
     assert e["primary_caller"] == "Karan Mehta" and [c["caller"] for c in e["other_calls"]] == ["Riya Sen", "Riya Sen"]
 
 
+def form(created_utc: str, by: str) -> dict:
+    """The "Initial Enquiry Conversation" record the dynamic form writes, seconds before its automation moves the stage."""
+    return {"EventCode": 103, "CreatedOn": created_utc, "Data": [{"Key": "CreatedByName", "Value": by}]}
+
+
+def test_a_system_move_is_credited_to_whoever_submitted_the_dynamic_form():
+    calls = [call("2026-11-12 05:00:00", secs=400, caller="Karan Mehta", transcript="Karan pitched the course."),
+             call("2026-11-13 04:00:00", secs=700, caller="Riya Sen", transcript="The fee is 60,000.")]
+    moved = [stage("2026-11-10 05:00:00", DCD), tag("2026-11-13 06:38:00", FU, "System")]
+    # Karan submitted the form 8 s before the move: Karan is the tagger, although Riya spoke last.
+    e = find.pick(LEAD, moved + [form("2026-11-13 06:37:52", "Karan Mehta")], calls, DAY)
+    assert e["primary_caller"] == "Karan Mehta" and [c["caller"] for c in e["other_calls"]] == ["Riya Sen"]
+    # A form record from another time (an earlier form) says nothing about this move: the last real caller decides.
+    e = find.pick(LEAD, moved + [form("2026-11-13 05:00:00", "Karan Mehta")], calls, DAY)
+    assert e["primary_caller"] == "Riya Sen"
+    # A person named on the move wins over any form record.
+    named = [stage("2026-11-10 05:00:00", DCD), tag("2026-11-13 06:38:00", FU, "Riya Sen")]
+    assert find.pick(LEAD, named + [form("2026-11-13 06:37:52", "Karan Mehta")], calls, DAY)["primary_caller"] == "Riya Sen"
+
+
+def test_form_records_are_read_only_for_system_moves(monkeypatch, tmp_path):
+    from analytics.discovery_audit_module import find as dfind
+    asked = []
+
+    def fake(c, ids, path, workers=2, event=dfind.STAGE_CHANGE):
+        asked.append((list(ids), event))
+        return {lid: [form("2026-11-13 06:37:52", "Karan Mehta")] for lid in ids}
+
+    monkeypatch.setattr(dfind, "fetch_histories", fake)
+    t = find.utc("2026-11-13 06:38:00")
+    hist = {"sys": [tag("2026-11-13 06:38:00", FU, "System")], "named": [tag("2026-11-13 06:38:00", FU, "Riya Sen")]}
+    out = dfind.fetch_forms(None, {"sys": t, "named": t}, hist, str(tmp_path / "forms.json"), FU)
+    assert asked == [(["sys"], dfind.FORM_EVENT)]
+    assert dfind.tagged_by(out["sys"], t, FU) == "Karan Mehta" and dfind.tagged_by(out["named"], t, FU) == "Riya Sen"
+
+
 def test_short_calls_with_no_transcript_are_left_out_of_the_text_and_the_pdf():
     hist = [stage("2026-11-10 05:00:00", DCD), stage("2026-11-13 06:38:00", FU)]
     calls = [call("2026-11-10 04:30:00", transcript="discovery"),

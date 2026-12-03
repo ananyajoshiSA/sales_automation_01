@@ -11,9 +11,10 @@ last such move on D (a call in progress at that moment counts; later calls are n
 - 30 days before the window end (never further back).
 
 Scored calls: the answered calls of 30+ s in the window by the counsellor who tagged the lead, read together as one
-conversation. That counsellor is the one LeadSquared names on the move when they had a real conversation with the lead
-in the window; otherwise (the move is often recorded as "System" or as a team leader's batch move) the caller of the
-last real conversation before the move. Another counsellor's calls in the window are context, never scored. The lead
+conversation. The tagger is the person LeadSquared names on the move or, when it says "System", whoever submitted the
+dynamic form that triggered it (the CreatedByName of the form's "Initial Enquiry Conversation" record). The tagger's
+calls are scored when they had a real conversation with the lead in the window; otherwise (a team leader's batch move,
+or no form record) the caller of the last real conversation before the move. Another counsellor's calls in the window are context, never scored. The lead
 is scored only if a call in the window is a real conversation (answered, 120+ s, the shared definition); otherwise it
 is listed as "moved without a conversation".
 Background (read, never scored): the calls on the day of that Discovery Call Done move, up to the move.
@@ -194,6 +195,7 @@ def find(day: str, out_dir: str, client: LeadSquaredClient | None = None) -> lis
           "stage history", file=sys.stderr, flush=True)
     hist = dfind.fetch_histories(c, ids, f"{out_dir}/histories.json")
     moved = [lid for lid in ids if moves_on(hist.get(lid) or [], day)]
+    hist = dfind.fetch_forms(c, {lid: moves_on(hist[lid], day)[-1] for lid in moved}, hist, f"{out_dir}/forms.json", STAGE)
     print(f"{len(moved)} moved to {STAGE} on {day}: reading their calls", file=sys.stderr, flush=True)
     per_lead = fetch_lead_calls(c, moved, f"{out_dir}/lead_calls.json")
     entries = [e for lid in moved if (e := pick(cands[lid], hist[lid], per_lead.get(lid) or [], day))]
@@ -218,6 +220,9 @@ def find_numbers(numbers: list[str], out_dir: str, client: LeadSquaredClient | N
             missing.append({"number": ph, "why": f"never moved to {STAGE}"})
             continue
         day = moves[-1].astimezone(IST).strftime("%Y-%m-%d")
+        if not dfind.mover(h, moves[-1], STAGE):
+            h = h + ((c.get_lead_activities(lead["ProspectID"], activity_event=dfind.FORM_EVENT, row_count=50) or {})
+                     .get("ProspectActivities") or [])
         e = pick(lead, h, lead_calls(c, lead["ProspectID"]), day)
         entries.append(e)
     json.dump(entries, open(f"{out_dir}/leads.json", "w"), indent=1)

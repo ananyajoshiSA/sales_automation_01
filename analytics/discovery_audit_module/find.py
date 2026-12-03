@@ -9,9 +9,12 @@ LeadSquared has no company-wide list of stage changes (the bulk stage-change rea
 
 The calls audited are the lead's calls on D up to the moment the stage changed (a call in progress at that moment
 counts), by the counsellor who tagged the lead, read together as one conversation (a dropped call and the redial, or a
-short call that finishes what a longer one started). That counsellor is the one LeadSquared names on the stage change
-when they had a conversation with the lead before it; otherwise (the change is often recorded as "System" or as a team
-leader's batch move) the caller of the last conversation before the change. Another counsellor's calls that day are
+short call that finishes what a longer one started). The tagger is the person LeadSquared names on the stage change.
+Most changes are recorded as "System": the counsellor submitted the dynamic form and automation 492 moved the stage a
+few seconds later. The form record itself names no one, but the same submission writes an "Initial Enquiry
+Conversation" activity (event 103) whose CreatedByName is the counsellor, so that name is the tagger then. The tagger's
+calls are scored when they had a conversation with the lead before the change; otherwise (a team leader's batch move,
+or no form record) the caller of the last conversation before the change. Another counsellor's calls that day are
 context only, never scored. Calls after the change are follow-ups and are never read. The discovery call and the stage
 change happen on the same day, so a lead with no conversation before the change that day is not scored: it is listed
 as "moved without a call", with its last real call before the change (D or D-1) and its first one after it.
@@ -30,6 +33,8 @@ from integrations.timeutil import IST, ist_day_start, utc
 
 STAGE = "Discovery Call Done"
 STAGE_CHANGE = 3002
+FORM_EVENT = 103        # "Initial Enquiry Conversation": written by the dynamic form whose submission moves the stage
+FORM_SECS = 120         # the form record is logged this close before the move (6-10 s in Nov 2026)
 # A lead moved on the same evening is still found: search these stages as well.
 LATER_STAGES = ("Roadmap Done", "Roadmap\xa0Done", "Counselled lead", "Follow Up For Closure", "May buy later",
                 "Opportunity Created", "Course Enrolled", "Booking fees received", "Booking Fees Received")
@@ -66,13 +71,33 @@ def stage_changes_to(history: list[dict], stage: str = STAGE) -> list[datetime]:
     return sorted(out)
 
 
-def tagged_by(history: list[dict], t: datetime, stage: str = STAGE) -> str | None:
-    """Who LeadSquared says made the move into ``stage`` at ``t`` (often "System", or a team leader's batch move)."""
+def _person(name: str | None) -> str | None:
+    name = (name or "").strip()
+    return name if name and name.casefold() != "system" else None
+
+
+def mover(history: list[dict], t: datetime, stage: str = STAGE) -> str | None:
+    """The person LeadSquared names on the move into ``stage`` at ``t``; None when it says "System" (a form's automation)."""
     for a in history or []:
         d = _data(a)
         if utc(a.get("CreatedOn")) == t and (d.get("CurrentStage") or "").replace("\xa0", " ").strip().lower() == stage.lower():
-            return (d.get("CreatedBy") or "").strip() or None
+            return _person(d.get("CreatedBy"))
     return None
+
+
+def form_submitter(history: list[dict], t: datetime) -> str | None:
+    """Who submitted the dynamic form behind a "System" move at ``t``: the CreatedByName of its "Initial Enquiry
+    Conversation" record (event 103), the one nearest before ``t`` within FORM_SECS (or up to 5 s after, for clock skew)."""
+    near = [(abs((t - ta).total_seconds()), a) for a in history or []
+            if a.get("EventCode") == FORM_EVENT and (ta := utc(a.get("CreatedOn"))) and -5 <= (t - ta).total_seconds() <= FORM_SECS]
+    return _person(_data(min(near, key=lambda x: x[0])[1]).get("CreatedByName")) if near else None
+
+
+def tagged_by(history: list[dict], t: datetime, stage: str = STAGE) -> str | None:
+    """The counsellor who tagged the lead at ``t``: the person named on the move, else the form's submitter.
+
+    ``history`` holds the lead's stage changes plus, for "System" moves, its form records (``fetch_forms``)."""
+    return mover(history, t, stage) or form_submitter(history, t)
 
 
 def _same(a: str | None, b: str | None) -> bool:
@@ -83,8 +108,8 @@ def primary_caller(tagger: str | None, calls: list[dict], counts: Callable[[dict
     """The counsellor whose calls are scored: the one who tagged the lead, when they had a call that ``counts`` (a real
     conversation) before the move; otherwise the caller of the last such call. None when there is no such call.
 
-    The counsellor makes the call and tags the lead, but LeadSquared often records the tag as "System" or as a team
-    leader's batch move, so the last real conversation stands in for the tagger then."""
+    The counsellor makes the call and tags the lead. When the tagger had no such call (a team leader's batch move, or
+    no form record behind a "System" move), the last real conversation stands in for them."""
     real = [c for c in calls if counts(c) and c.get("caller")]
     if any(_same(c.get("caller"), tagger) for c in real):
         return next(c.get("caller") for c in real if _same(c.get("caller"), tagger))
@@ -182,8 +207,10 @@ def fetch_candidates(c: LeadSquaredClient, day: str, path: str) -> dict[str, dic
     return out
 
 
-def fetch_histories(c: LeadSquaredClient | None, lead_ids: list[str], path: str, workers: int = 2) -> dict[str, list[dict]]:
-    """Stage-change history per lead, two reads at a time (the gate's limit); saved as it goes so a stopped run resumes."""
+def fetch_histories(c: LeadSquaredClient | None, lead_ids: list[str], path: str, workers: int = 2,
+                    event: int = STAGE_CHANGE) -> dict[str, list[dict]]:
+    """Stage-change history (or another ``event``) per lead, two reads at a time (the gate's limit); saved as it goes
+    so a stopped run resumes."""
     from concurrent.futures import ThreadPoolExecutor
     hist = json.load(open(path)) if os.path.exists(path) else {}
     todo = [x for x in lead_ids if x not in hist]
@@ -191,7 +218,7 @@ def fetch_histories(c: LeadSquaredClient | None, lead_ids: list[str], path: str,
 
     def read(i_lid: tuple[int, str]) -> tuple[str, list[dict]]:
         i, lid = i_lid
-        r = clients[i % len(clients)].get_lead_activities(lid, activity_event=STAGE_CHANGE, row_count=50) or {}
+        r = clients[i % len(clients)].get_lead_activities(lid, activity_event=event, row_count=50) or {}
         return lid, r.get("ProspectActivities") or []
 
     with ThreadPoolExecutor(len(clients)) as pool:
@@ -199,9 +226,18 @@ def fetch_histories(c: LeadSquaredClient | None, lead_ids: list[str], path: str,
             hist[lid] = h
             if n % 50 == 0:
                 json.dump(hist, open(path, "w"))
-                print(f"stage histories: {n} of {len(todo)}", file=sys.stderr, flush=True)
+                print(f"activity {event} reads: {n} of {len(todo)}", file=sys.stderr, flush=True)
     json.dump(hist, open(path, "w"))
     return hist
+
+
+def fetch_forms(c: LeadSquaredClient | None, moves: dict[str, datetime], hist: dict[str, list[dict]], path: str,
+                stage: str = STAGE) -> dict[str, list[dict]]:
+    """Each lead's stage history plus, when its move at ``moves[lead]`` is recorded as "System", its form records
+    (event 103), so ``tagged_by`` can name the form's submitter. One extra read per such lead, cached in ``path``."""
+    todo = [lid for lid, t in moves.items() if not mover(hist.get(lid) or [], t, stage)]
+    forms = fetch_histories(c, todo, path, event=FORM_EVENT) if todo else {}
+    return {lid: (hist.get(lid) or []) + forms.get(lid, []) for lid in hist}
 
 
 def find(day: str, out_dir: str, client: LeadSquaredClient | None = None) -> list[dict]:
@@ -216,6 +252,8 @@ def find(day: str, out_dir: str, client: LeadSquaredClient | None = None) -> lis
     print(f"{len(calls)} calls on {prev_day(day)}–{day}; {len(cands)} leads in the stage or later, edited since {day}; "
           f"{len(ids)} in both: reading their stage history", file=sys.stderr, flush=True)
     hist = fetch_histories(c, ids, f"{out_dir}/histories.json")
+    moves = {lid: t for lid in ids if (t := changed_on(hist.get(lid) or [], day))}
+    hist = fetch_forms(c, moves, hist, f"{out_dir}/forms.json")
     entries = [e for lid in ids if (e := pick(cands[lid], hist.get(lid) or [], calls, day))]
     json.dump(entries, open(f"{out_dir}/leads.json", "w"), indent=1)
     print(f"{len(entries)} leads moved to {STAGE} on {day}", file=sys.stderr)

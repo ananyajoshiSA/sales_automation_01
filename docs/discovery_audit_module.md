@@ -59,9 +59,9 @@ move (that day or the day before) and its first one after it.
 
 Which counsellor (user rule, 3 Dec 2026: "I make the call and I tag"): only the calls of the counsellor who moved the
 lead are combined and scored, read together as one conversation, so what they said in any of their calls counts. That
-counsellor is the one LeadSquared names on the stage change when they had a conversation with the lead before it;
-otherwise (the change is often recorded as "System" or as a team leader's batch move) the caller of the last
-conversation before it. Another counsellor's calls that day come first as CONTEXT, NOT SCORED (never scored, flagged or
+tagger is the person LeadSquared names on the stage change or, when it says "System", whoever submitted the dynamic
+form behind it. Their calls are scored when they had a conversation with the lead before the change; otherwise (a team
+leader's batch move, or no form record) the caller of the last conversation before it. "System" means the counsellor submitted the dynamic form and automation 492 moved the stage seconds later; the form record names no one, but the same submission writes an "Initial Enquiry Conversation" record (event 103) whose CreatedByName is the counsellor, so that is the tagger (read once per such lead, `forms.json`; checked 3 Dec 2026: the same form, automation and record are behind "System" moves into this stage). Another counsellor's calls that day come first as CONTEXT, NOT SCORED (never scored, flagged or
 coached on). Answered calls under 2 minutes with no transcript are left out of the reader's text and the PDF (nothing
 to read; listing them made the PDF call things missing that the call with a transcript covered).
 
@@ -70,8 +70,8 @@ to read; listing them made the PDF call things missing that the call with a tran
 - LeadSquared is only read, through the admission gate. Avoid the Elite job times (07:15, 13:45, 16:45, 21:20 IST).
 - Transcripts: Salesa, by each call's own number plus the lead's Phone and Mobile, in runs of at most 90 numbers.
   Matched to LeadSquared calls with `match_to_calls`.
-- Credit: the caller on the call records. Stage changes are usually recorded as "System" and are never used to
-  credit anyone; a call with no caller is "Unverified".
+- Credit: the caller on the call records. The tagger (above) only decides whose calls are scored; a call with no
+  caller is "Unverified".
 - Scores are computed by code from the reader's five subscores: the sheet's H/M/L uses the prompt's relaxed rule;
   a strict column and the PDF's score out of 10 use the strict objections rule (H/HOT from 7.0).
 - Every quote must match the transcripts word for word (`check`); every compliance decision gets a second reading.

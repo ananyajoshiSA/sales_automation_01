@@ -298,6 +298,10 @@ def test_only_the_tagging_counsellors_calls_that_day_are_scored_and_short_ones_w
     # "System" on the stage change: the caller of the last conversation before it is the primary.
     e = find.pick(LEAD, [stage("2026-11-13 09:43:00", "Discovery Call Done")], calls, DAY)
     assert e["primary_caller"] == "Riya Sen"
+    # ... unless the dynamic form behind it names its submitter (its "Initial Enquiry Conversation" record, seconds before).
+    sub = {"EventCode": 103, "CreatedOn": "2026-11-13 09:42:52", "Data": [{"Key": "CreatedByName", "Value": "Karan Mehta"}]}
+    e = find.pick(LEAD, [stage("2026-11-13 09:43:00", "Discovery Call Done"), sub], calls, DAY)
+    assert e["primary_caller"] == "Karan Mehta" and [c["duration"] for c in e["calls"]] == [400]
     # One counsellor only: the text is exactly as before (no CONTEXT section).
     e = find.pick(LEAD, hist, calls[1:], DAY)
     assert e["other_calls"] == [] and "CONTEXT" not in reading.day_text(e)
