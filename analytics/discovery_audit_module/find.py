@@ -31,6 +31,8 @@ LATER_STAGES = ("Roadmap Done", "Roadmap\xa0Done", "Counselled lead", "Follow Up
 LEAD_COLUMNS = ["ProspectID", "FirstName", "LastName", "Phone", "Mobile", "ModifiedOn", "OwnerIdName",
                 "mx_Enquired_Course", "ProspectStage"]
 MIN_CONVERSATION_SECS = 30   # an answered call shorter than this holds no discovery conversation
+SHORT_CALL_SECS = 120        # under this (a real conversation is 120 s+), a call with no transcript is left out, not waited for
+CALL_RULE = 2                # entries fetched from 2 Dec 2026 on: short untranscribed calls dropped, long ones waited for
 
 
 def day_window(day: str) -> tuple[datetime, datetime]:
@@ -75,6 +77,23 @@ def flatten_lead_call(a: dict, event: int) -> dict:
 
 def is_conversation(call: dict) -> bool:
     return (call.get("status") == "Answered") and (call.get("duration") or 0) >= MIN_CONVERSATION_SECS
+
+
+def untranscribed(call: dict) -> bool:
+    return call.get("status") == "Answered" and not call.get("transcript")
+
+
+def ignorable(entry: dict, call: dict) -> bool:
+    """A very short answered call with no transcript: left out so the day's transcribed calls are read on their own.
+    Only for entries fetched under the current rule; older runs keep the text they were read with."""
+    return entry.get("call_rule", 1) >= CALL_RULE and untranscribed(call) and (call.get("duration") or 0) < SHORT_CALL_SECS
+
+
+def awaited(entry: dict) -> list[dict]:
+    """Answered calls of SHORT_CALL_SECS+ with no transcript yet: the reading waits for them (current rule only)."""
+    if entry.get("call_rule", 1) < CALL_RULE:
+        return []
+    return [c for c in entry["calls"] if untranscribed(c) and (c.get("duration") or 0) >= SHORT_CALL_SECS]
 
 
 def calls_for(lead_id: str, calls: list[dict], day: str) -> list[dict]:

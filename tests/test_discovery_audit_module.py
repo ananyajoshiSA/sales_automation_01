@@ -301,3 +301,36 @@ def test_hold_by_window_or_key_then_clear_and_the_note_is_rewritten_every_build(
     assert hold.write_note(f, "") and (tmp_path / DAY / hold.NOTE).read_text() == ""
     assert hold.late_note(DAY, "2026-11-14") == "" and "LATE" in hold.late_note(DAY, "2026-11-16")
     assert len(hold.attention("", [("r" * 200, 5)] * 4)) <= 600
+
+
+def test_a_days_calls_are_read_together_short_untranscribed_ones_left_out(tmp_path):
+    lid = LEAD["ProspectID"]
+    e = {"lead": LEAD, "calls_day": DAY, "call_rule": find.CALL_RULE, "calls": [
+        call(lid, "2026-11-13 05:00:00", status="NotAnswered", secs=0),
+        call(lid, "2026-11-13 05:10:00", secs=45, transcript=None),             # short, no transcript: left out
+        call(lid, "2026-11-13 06:00:00", secs=600, transcript="first part of the discovery"),
+        call(lid, "2026-11-13 07:00:00", secs=300, transcript="second part, same counsellor")]}
+    text = reading.day_text(e)
+    assert "first part" in text and "second part" in text and "45 s" not in text and "not answered" in text
+    assert report.status(e, str(tmp_path))[0] == "PENDING_ANALYSIS"
+
+
+def test_a_long_call_with_no_transcript_is_waited_for_then_read_with_what_there_is(tmp_path):
+    lid = LEAD["ProspectID"]
+    e = {"lead": LEAD, "calls_day": DAY, "call_rule": find.CALL_RULE, "calls": [
+        call(lid, "2026-11-13 02:41:00", secs=146, transcript="voicemail greeting"),
+        call(lid, "2026-11-13 03:03:00", secs=913, transcript=None)]}
+    st, why = report.status(e, str(tmp_path))
+    assert st == "TRANSCRIPT_NOT_FOUND" and "08:33 (15 min)" in why and "try 1 of 3" in why
+    e["tries"] = report.MAX_TRIES
+    assert report.status(e, str(tmp_path))[0] == "PENDING_ANALYSIS"
+    assert "(no transcript found)" in reading.day_text(e)
+
+
+def test_runs_read_before_the_rule_keep_their_text(tmp_path):
+    lid = LEAD["ProspectID"]
+    e = {"lead": LEAD, "calls_day": DAY, "calls": [call(lid, "2026-11-13 05:10:00", secs=45, transcript=None),
+                                                   call(lid, "2026-11-13 06:00:00", secs=913, transcript=None),
+                                                   call(lid, "2026-11-13 07:00:00", secs=300, transcript="talk")]}
+    assert reading.day_text(e).count("(no transcript found)") == 2
+    assert report.status(e, str(tmp_path))[0] == "PENDING_ANALYSIS"

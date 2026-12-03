@@ -76,10 +76,13 @@ def lead_key(entry: dict) -> str:
 
 
 def day_text(entry: dict) -> str:
-    """The lead's calls that day up to the stage change, in time order, as the reader sees it."""
-    from analytics.discovery_audit_module.find import ist_hm
+    """The lead's calls that day up to the stage change, in time order, as the reader sees it: one conversation,
+    whoever placed each call. A very short answered call with no transcript is left out (find.ignorable)."""
+    from analytics.discovery_audit_module.find import ignorable, ist_hm
     parts = []
     for c in entry["calls"]:
+        if ignorable(entry, c):
+            continue
         head = f"=== CALL at {ist_hm(c['start_utc'])} IST · {c.get('direction')} · {c.get('status')} · {c.get('duration') or 0} s"
         if c.get("status") != "Answered":
             parts.append(head + " · not answered ===")

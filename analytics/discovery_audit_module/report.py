@@ -17,7 +17,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from analytics.discovery_audit_module import hold, reading
-from analytics.discovery_audit_module.find import MIN_CONVERSATION_SECS, is_conversation, ist_hm
+from analytics.discovery_audit_module.find import MIN_CONVERSATION_SECS, SHORT_CALL_SECS, awaited, is_conversation, ist_hm
 from integrations.timeutil import IST, now_ist, utc
 
 e = lambda s: html.escape(str(s if s is not None else ""))
@@ -91,6 +91,11 @@ def status(entry: dict, folder: str) -> tuple[str, str]:
                                             "recording in the dialer and Salesa, or review this call by hand")
         return "TRANSCRIPT_NOT_FOUND", (f"Answered call(s) found, but Salesa holds no transcript yet (try {entry.get('tries', 1)} of "
                                         f"{MAX_TRIES}); retried in the next run")
+    waiting = awaited(entry)
+    if waiting and entry.get("tries", 1) < MAX_TRIES:
+        at = ", ".join(f"{ist_hm(c['start_utc'])} ({round((c.get('duration') or 0) / 60)} min)" for c in waiting)
+        return "TRANSCRIPT_NOT_FOUND", (f"The {at} call has no transcript yet, so the day's calls are not read without it (try "
+                                        f"{entry.get('tries', 1)} of {MAX_TRIES}); retried in the next run")
     p = f"{folder}/results/{reading.lead_key(entry)}.json"
     if reading.finished(p, reading.day_text(entry)):
         return "ANALYZED", ""
@@ -440,7 +445,11 @@ HOW = [
     "company-wide list of stage changes, so the day's calls (and the day before) were read, and the stage history of each called lead "
     "now in Discovery Call Done or a later stage was checked. LeadSquared was only read, never written to.",
     "Calls: every call to the lead that day from 00:00 IST up to the moment the stage changed (a call in progress at that moment "
-    "counts), read together as one conversation (one row per lead). Calls after the change are follow-ups and are not read.",
+    "counts), read together as one conversation (one row per lead), whether one counsellor or several made them. Calls after the "
+    "change are follow-ups and are not read.",
+    f"Calls with no transcript: a very short one (under {SHORT_CALL_SECS // 60} minutes) is left out and the calls that have a "
+    f"transcript are read. A longer one is waited for: the lead goes to Needs a Check and is read when its transcript arrives "
+    f"(on the third try it is read with what there is).",
     f"Moved without a call: the discovery call and the stage change happen on the same day, so a lead with no answered call of "
     f"{MIN_CONVERSATION_SECS}+ seconds before the move that day is not scored. It is listed on that tab with its last real call before "
     "the move and its first one after it, so the team leader can ask the caller why.",
