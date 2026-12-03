@@ -82,6 +82,7 @@ def cmd_fetch(day: str) -> None:
     entries += [x for x in late if reading.lead_key(x) not in {reading.lead_key(y) for y in entries}]
     for e in entries:  # none of these is read yet, so carried-over leads move to the current call rule too
         e["call_rule"] = find.CALL_RULE
+        find.keep_discovery_counsellor(e)
     counts = transcripts.attach(entries, f)
     json.dump(entries, open(f"{f}/leads.json", "w"), indent=1)
     to_read = [e for e in entries if report.status(e, f"{f}/reading")[0] in ("PENDING_ANALYSIS", "ANALYSIS_FAILED")]

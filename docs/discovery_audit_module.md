@@ -62,7 +62,10 @@ move (that day or the day before) and its first one after it.
 - LeadSquared is only read, through the admission gate. Avoid the Elite job times (07:15, 13:45, 16:45, 21:20 IST).
 - Transcripts: Salesa, by each call's own number plus the lead's Phone and Mobile, in runs of at most 90 numbers.
   Matched to LeadSquared calls with `match_to_calls`.
-- All of a lead's calls that day before the move are read together as one conversation, by one counsellor or several.
+- The calls that day before the move by the counsellor who did the discovery (most answered talk time with the lead;
+  the later call breaks a tie) are read together as one conversation. Another counsellor's calls that day are left out
+  and named in the lead's note (`other_counsellor_calls`); calls with no caller on record stay. The "moved without a
+  call" check still counts any counsellor's real call.
   An answered call with no transcript: under 2 minutes (`SHORT_CALL_SECS`) it is left out and the transcribed calls are
   read; 2 minutes or longer, the lead waits for it (TRANSCRIPT_NOT_FOUND, retried) and on the third try is read with
   what there is. This applies to runs fetched from 2 Dec 2026 (`call_rule` 2); earlier runs keep the text they were read with.

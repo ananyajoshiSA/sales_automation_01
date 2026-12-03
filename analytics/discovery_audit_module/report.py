@@ -445,8 +445,9 @@ HOW = [
     "company-wide list of stage changes, so the day's calls (and the day before) were read, and the stage history of each called lead "
     "now in Discovery Call Done or a later stage was checked. LeadSquared was only read, never written to.",
     "Calls: every call to the lead that day from 00:00 IST up to the moment the stage changed (a call in progress at that moment "
-    "counts), read together as one conversation (one row per lead), whether one counsellor or several made them. Calls after the "
-    "change are follow-ups and are not read.",
+    "counts), read together as one conversation (one row per lead). Only the calls of the counsellor who did the discovery (the "
+    "most answered talk time with the lead that day) are read; another counsellor's calls that day are left out and named in the "
+    "lead's note. Calls after the change are follow-ups and are not read.",
     f"Calls with no transcript: a very short one (under {SHORT_CALL_SECS // 60} minutes) is left out and the calls that have a "
     f"transcript are read. A longer one is waited for: the lead goes to Needs a Check and is read when its transcript arrives "
     f"(on the third try it is read with what there is).",

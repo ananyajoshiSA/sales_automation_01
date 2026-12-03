@@ -334,3 +334,30 @@ def test_runs_read_before_the_rule_keep_their_text(tmp_path):
                                                    call(lid, "2026-11-13 07:00:00", secs=300, transcript="talk")]}
     assert reading.day_text(e).count("(no transcript found)") == 2
     assert report.status(e, str(tmp_path))[0] == "PENDING_ANALYSIS"
+
+
+def test_only_the_discovery_counsellors_calls_are_read_and_merged():
+    lid = LEAD["ProspectID"]
+    e = {"lead": LEAD, "calls_day": DAY, "note": "", "calls": [
+        call(lid, "2026-11-13 04:00:00", secs=200, caller="Other One", transcript="a quick hello"),
+        call(lid, "2026-11-13 05:00:00", secs=600, caller="Caller One", transcript="first part of the discovery"),
+        call(lid, "2026-11-13 06:00:00", status="NotAnswered", secs=0, caller="Caller One"),
+        call(lid, "2026-11-13 07:00:00", secs=300, caller="Caller One", transcript="second part"),
+        call(lid, "2026-11-13 07:30:00", secs=40, caller=None, transcript="no caller on record")]}
+    assert find.discovery_counsellor(e["calls"]) == "Caller One"
+    find.keep_discovery_counsellor(e)
+    text = reading.day_text(e)
+    assert "first part" in text and "second part" in text and "no caller on record" in text and "quick hello" not in text
+    assert [c["caller"] for c in e["other_counsellor_calls"]] == ["Other One"]
+    assert "Only Caller One's calls are read" in e["note"] and "1 call(s) by Other One" in e["note"]
+    assert report.callers(e) == "Caller One"
+    find.keep_discovery_counsellor(e)  # a carried-over lead is filtered again without a second note
+    assert e["note"].count("Only Caller One") == 1
+
+
+def test_discovery_counsellor_tie_goes_to_the_later_call_and_no_call_leads_are_untouched():
+    lid = LEAD["ProspectID"]
+    calls = [call(lid, "2026-11-13 05:00:00", secs=300, caller="Early"), call(lid, "2026-11-13 06:00:00", secs=300, caller="Late")]
+    assert find.discovery_counsellor(calls) == "Late"
+    e = {"lead": LEAD, "calls_day": DAY, "moved_without_call": True, "calls": list(calls)}
+    assert find.keep_discovery_counsellor(e)["calls"] == calls

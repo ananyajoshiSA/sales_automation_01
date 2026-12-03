@@ -89,6 +89,34 @@ def ignorable(entry: dict, call: dict) -> bool:
     return entry.get("call_rule", 1) >= CALL_RULE and untranscribed(call) and (call.get("duration") or 0) < SHORT_CALL_SECS
 
 
+def discovery_counsellor(calls: list[dict]) -> str | None:
+    """The counsellor who did the discovery: the most answered talk time with the lead that day (the later call breaks a tie)."""
+    talk: dict[str, float] = {}
+    last: dict[str, str] = {}
+    for c in calls:
+        name = (c.get("caller") or "").strip()
+        if name and c.get("status") == "Answered":
+            talk[name] = talk.get(name, 0) + (c.get("duration") or 0)
+            last[name] = max(last.get(name, ""), c.get("start_utc") or "")
+    return max(talk, key=lambda n: (talk[n], last[n])) if talk else None
+
+
+def keep_discovery_counsellor(entry: dict) -> dict:
+    """Only the discovery counsellor's calls are read; another counsellor's calls that day are left out and named in the note.
+    Calls with no caller on record stay (they cannot be told apart). A lead with no real call keeps all its calls."""
+    who = discovery_counsellor(entry["calls"])
+    if not who or entry.get("moved_without_call"):
+        return entry
+    other = [c for c in entry["calls"] if (c.get("caller") or "").strip() not in ("", who)]
+    if other:
+        names = ", ".join(dict.fromkeys(c["caller"].strip() for c in other))
+        entry["calls"] = [c for c in entry["calls"] if c not in other]
+        entry["other_counsellor_calls"] = other
+        entry["note"] = ((entry.get("note") or "") + " " if entry.get("note") else "") + \
+            f"Only {who}'s calls are read (the discovery counsellor); {len(other)} call(s) by {names} that day are left out."
+    return entry
+
+
 def awaited(entry: dict) -> list[dict]:
     """Answered calls of SHORT_CALL_SECS+ with no transcript yet: the reading waits for them (current rule only)."""
     if entry.get("call_rule", 1) < CALL_RULE:
