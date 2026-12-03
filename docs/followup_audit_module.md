@@ -54,22 +54,26 @@ it waited, so 18 Nov went out a day late and 17 Nov not at all. From now on:
 
 ## Which calls
 
-- **Window end:** the end of the day of the move (IST). Every call with the lead that day is read together, including
-  calls after the move, because a counsellor often finishes in a second call what the first one started; reading only
-  part of the day made the PDF call things missing that had been said. Calls on later days are never read. The reader
-  text marks where the move falls, and the PDF marks those calls "after the move, same day".
+- **Window end:** the last move to Follow Up For Closure on the day. A call in progress at that moment counts; calls
+  after it are never read.
 - **Window start:** the latest of (1) the last move to Discovery Call Done that had an answered call of 30+ s in the
   2 hours before it (a stage set without a conversation, such as the bulk update of 13 Oct 2026, does not count);
   (2) the lead's previous move into Follow Up For Closure, so a lead that left and came back is judged on the calls
   since; (3) 30 days before the move. Never further back.
-- **Scored:** every answered call of 30+ s in the window, oldest first, one row per lead. Unanswered and shorter calls
-  are counted, not shown.
+- **Scored:** the answered calls of 30+ s in the window by the counsellor who moved the lead, oldest first, read
+  together as one conversation (one row per lead), so what they said in any of those calls counts (user rule, 3 Dec
+  2026: "I make the call and I tag"). That counsellor is the one LeadSquared names on the move when they had a real
+  conversation with the lead in the window; otherwise (the move is often recorded as "System" or as a team leader's
+  batch move) the caller of the last real conversation before the move. Unanswered and shorter calls are counted, not
+  shown. Answered calls under 2 minutes with no transcript are left out of the reader's text and the PDF (nothing to
+  read; listing them made the PDF call things missing that the call with a transcript covered).
+- **Context, not scored:** another counsellor's calls in the window, so the reader knows the lead; never scored,
+  flagged or coached on.
 - **Background, not scored:** the calls on the day of that Discovery Call Done move, up to the move (the discovery call),
   so the reader knows the lead's profile and pain. The discovery audit scores that call; it is not scored twice.
-- **Scored only with a real conversation before the move:** at least one answered call of 2+ minutes (the shared
-  definition) before the move. Claude marks voicemail, IVR, recorded messages and one-sided calls as
-  `not_a_conversation`; they never count. A lead without one goes on the "Moved without a conversation" tab with its
-  last real call and its first one after the move; a call later that day does not change that.
+- **Scored only with a real conversation:** at least one answered call of 2+ minutes (the shared definition). Claude
+  marks voicemail, IVR, recorded messages and one-sided calls as `not_a_conversation`; they never count. A lead without
+  one goes on the "Moved without a conversation" tab with its last real call and its first one after the move.
 
 ## How leads are found
 

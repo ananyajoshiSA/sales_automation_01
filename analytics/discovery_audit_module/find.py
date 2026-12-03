@@ -7,11 +7,14 @@ LeadSquared has no company-wide list of stage changes (the bulk stage-change rea
 2. leads now in Discovery Call Done or a later pipeline stage and edited since D (lead search);
 3. the stage history of the leads in both lists, keeping those changed to Discovery Call Done on D (IST).
 
-The calls audited are all the lead's calls on D, read together, including calls later that day after the stage change
-(a counsellor often finishes in a second call what the first one started). Calls on other days are never read. The
-discovery call and the stage change happen on the same day, so a lead with no conversation before the change that day
-is not scored: it is listed as "moved without a call", with its last real call before the change (D or D-1) and its
-first one after it; a call later that day does not change that.
+The calls audited are the lead's calls on D up to the moment the stage changed (a call in progress at that moment
+counts), by the counsellor who tagged the lead, read together as one conversation (a dropped call and the redial, or a
+short call that finishes what a longer one started). That counsellor is the one LeadSquared names on the stage change
+when they had a conversation with the lead before it; otherwise (the change is often recorded as "System" or as a team
+leader's batch move) the caller of the last conversation before the change. Another counsellor's calls that day are
+context only, never scored. Calls after the change are follow-ups and are never read. The discovery call and the stage
+change happen on the same day, so a lead with no conversation before the change that day is not scored: it is listed
+as "moved without a call", with its last real call before the change (D or D-1) and its first one after it.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import json
 import os
 import sys
 from datetime import datetime, timedelta
+from typing import Callable
 
 from integrations.leadsquared import PHONE_INBOUND, PHONE_OUTBOUND, LeadSquaredClient, parse_phone_call
 from integrations.timeutil import IST, ist_day_start, utc
@@ -62,6 +66,39 @@ def stage_changes_to(history: list[dict], stage: str = STAGE) -> list[datetime]:
     return sorted(out)
 
 
+def tagged_by(history: list[dict], t: datetime, stage: str = STAGE) -> str | None:
+    """Who LeadSquared says made the move into ``stage`` at ``t`` (often "System", or a team leader's batch move)."""
+    for a in history or []:
+        d = _data(a)
+        if utc(a.get("CreatedOn")) == t and (d.get("CurrentStage") or "").replace("\xa0", " ").strip().lower() == stage.lower():
+            return (d.get("CreatedBy") or "").strip() or None
+    return None
+
+
+def _same(a: str | None, b: str | None) -> bool:
+    return bool(a and b) and a.strip().casefold() == b.strip().casefold()
+
+
+def primary_caller(tagger: str | None, calls: list[dict], counts: Callable[[dict], bool]) -> str | None:
+    """The counsellor whose calls are scored: the one who tagged the lead, when they had a call that ``counts`` (a real
+    conversation) before the move; otherwise the caller of the last such call. None when there is no such call.
+
+    The counsellor makes the call and tags the lead, but LeadSquared often records the tag as "System" or as a team
+    leader's batch move, so the last real conversation stands in for the tagger then."""
+    real = [c for c in calls if counts(c) and c.get("caller")]
+    if any(_same(c.get("caller"), tagger) for c in real):
+        return next(c.get("caller") for c in real if _same(c.get("caller"), tagger))
+    return real[-1].get("caller") if real else None
+
+
+def by_counsellor(calls: list[dict], who: str | None) -> tuple[list[dict], list[dict]]:
+    """(the primary counsellor's calls, other counsellors' calls). A call with no caller logged stays with the primary."""
+    if not who:
+        return calls, []
+    mine = [c for c in calls if not c.get("caller") or _same(c.get("caller"), who)]
+    return mine, [c for c in calls if c not in mine]
+
+
 def changed_on(history: list[dict], day: str, stage: str = STAGE) -> datetime | None:
     """The first move into ``stage`` during IST ``day``, or None."""
     d0, d1 = day_window(day)
@@ -88,12 +125,6 @@ def _brief(c: dict | None) -> dict | None:
     return c and {k: c.get(k) for k in ("start_utc", "caller", "duration", "status")}
 
 
-def before_change(c: dict, entry: dict) -> bool:
-    """True for a call that started before the lead's move to the stage (always, for an entry without that time)."""
-    t = utc(entry.get("stage_changed_utc"))
-    return not t or utc(c["start_utc"]) < t
-
-
 def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict | None:
     """The audit entry for a lead changed to Discovery Call Done on ``day``, or None if it wasn't."""
     t = changed_on(history, day)
@@ -102,7 +133,15 @@ def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict |
     lid = lead["ProspectID"]
     today = calls_for(lid, calls, day)
     own = [c for c in today if utc(c["start_utc"]) < t]
-    entry = {"lead": lead, "stage_changed_utc": t.strftime("%Y-%m-%d %H:%M:%S"), "calls_day": day, "calls": today, "note": ""}
+    who = primary_caller(tagged_by(history, t), own, is_conversation)
+    mine, others = by_counsellor(own, who)
+    others = [c for c in others if is_conversation(c)]
+    note = ""
+    if others:
+        names = ", ".join(dict.fromkeys(c.get("caller") for c in others))
+        note = f"Calls by another counsellor that day ({names}) are context only; {who}'s calls are scored"
+    entry = {"lead": lead, "stage_changed_utc": t.strftime("%Y-%m-%d %H:%M:%S"), "calls_day": day, "calls": mine,
+             "other_calls": others, "primary_caller": who, "note": note}
     if not any(is_conversation(c) for c in own):
         earlier = [c for c in calls_for(lid, calls, prev_day(day)) + own if is_conversation(c)]
         later = [c for c in today if utc(c["start_utc"]) >= t and is_conversation(c)]

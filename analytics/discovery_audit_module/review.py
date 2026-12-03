@@ -24,6 +24,9 @@ Write out_NN.json (same NN as your in_NN.json): a list with one object per item:
  "pitch_discipline": "the corrected Pitch Discipline cell (same as before if keep)", "reason": "one sentence"}
 Quotes must be word for word from the transcript, in straight double quotes. Missed a flag? Add it. Flag not met?
 Remove it and say so in pitch_discipline as risky framing if relevant.
+
+If a transcript has a section marked NOT SCORED (a BACKGROUND discovery call, or CONTEXT calls by another counsellor),
+judge compliance only on the SCORED CALLS: a claim heard only in a NOT SCORED section is not flagged.
 """
 
 

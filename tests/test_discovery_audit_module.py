@@ -28,21 +28,16 @@ def test_changed_on_uses_the_ist_day_of_the_move_into_the_stage():
     assert find.changed_on([stage("2026-11-13 09:00:00", "Roadmap Done")], DAY) is None
 
 
-def test_pick_reads_all_the_calls_of_the_day_and_marks_the_ones_after_the_change():
+def test_pick_takes_the_calls_of_the_day_up_to_the_change_only():
     hist = [stage("2026-11-13 09:43:00", "Discovery Call Done")]          # 15:13 IST
-    calls = [call(LEAD["ProspectID"], "2026-11-13 05:30:00", secs=300, transcript="My budget is tight."),     # 11:00 IST, dropped
-             call(LEAD["ProspectID"], "2026-11-13 09:35:00", secs=600, transcript="The fee is 60,000."),      # 15:05 IST, going at the change
-             call(LEAD["ProspectID"], "2026-11-13 12:48:19", secs=789, transcript="EMI is 5,000 a month."),   # 18:18 IST, after the change
+    calls = [call(LEAD["ProspectID"], "2026-11-13 05:30:00", secs=300),     # 11:00 IST, dropped
+             call(LEAD["ProspectID"], "2026-11-13 09:35:00", secs=600),     # 15:05 IST, still going at the change
+             call(LEAD["ProspectID"], "2026-11-13 12:48:19", secs=789),     # 18:18 IST, follow-up after the change
              call(LEAD["ProspectID"], "2026-11-12 10:00:00"),               # previous day: not used
-             call(LEAD["ProspectID"], "2026-11-13 18:40:00"),               # 14 Nov 00:10 IST, next day: not used
              call("someone-else", "2026-11-13 09:00:00")]
     e = find.pick(LEAD, hist, calls, DAY)
-    assert [c["duration"] for c in e["calls"]] == [300, 600, 789]
+    assert [c["duration"] for c in e["calls"]] == [300, 600]
     assert e["calls_day"] == DAY and not e.get("moved_without_call")
-    text = reading.day_text(e)
-    assert text.index("The fee is 60,000") < text.index("move to Discovery Call Done at 15:13 IST; the calls below came later") < text.index("EMI is 5,000")
-    pdf_calls = [c for c in e["calls"] if not find.before_change(c, e)]
-    assert [c["duration"] for c in pdf_calls] == [789]
     assert find.pick(LEAD, [], calls, DAY) is None
 
 
@@ -52,11 +47,9 @@ def test_a_lead_moved_without_a_call_that_day_is_flagged_not_scored(tmp_path):
              call(LEAD["ProspectID"], "2026-11-13 03:00:00", secs=4),              # 08:30 IST, too short
              call(LEAD["ProspectID"], "2026-11-13 10:00:00", secs=500, caller="Caller Two")]  # after the move
     e = find.pick(LEAD, hist, calls, DAY)
-    assert e["calls_day"] == DAY and e["moved_without_call"] and [c["duration"] for c in e["calls"]] == [4, 500]
+    assert e["calls_day"] == DAY and e["moved_without_call"] and len(e["calls"]) == 1
     assert e["last_call_before"]["duration"] == 700 and e["first_call_after"]["duration"] == 500
     assert report.status(e, str(tmp_path))[0] == "MOVED_WITHOUT_CALL"
-    del e["moved_without_call"]                      # even unflagged, a call after the move cannot stand in for the discovery
-    assert report.status(e, str(tmp_path))[0] == "MOVED_WITHOUT_CALL" and "Only short" in report.moved_without_call({**e, "last_call_before": None, "first_call_after": None})[0]
     assert "a day after" in report.moved_without_call(e)[0]
     e2 = find.pick(LEAD, hist, calls[1:], DAY)
     assert "before the call" in report.moved_without_call(e2)[0] and report.callers(e2) == "Caller Two"
@@ -288,3 +281,23 @@ def test_hold_by_window_or_key_then_clear_and_the_note_is_rewritten_every_build(
     assert hold.write_note(f, "") and (tmp_path / DAY / hold.NOTE).read_text() == ""
     assert hold.late_note(DAY, "2026-11-14") == "" and "LATE" in hold.late_note(DAY, "2026-11-16")
     assert len(hold.attention("", [("r" * 200, 5)] * 4)) <= 600
+
+
+def test_only_the_tagging_counsellors_calls_that_day_are_scored_and_short_ones_without_a_transcript_are_left_out():
+    hist = [stage("2026-11-13 09:43:00", "Discovery Call Done", by="Riya Sen")]                  # 15:13 IST
+    calls = [call(LEAD["ProspectID"], "2026-11-13 05:00:00", secs=400, caller="Karan Mehta", transcript="Karan's intro."),
+             call(LEAD["ProspectID"], "2026-11-13 06:00:00", secs=900, caller="Riya Sen", transcript="My budget is tight."),
+             call(LEAD["ProspectID"], "2026-11-13 07:00:00", secs=50, caller="Riya Sen", transcript=None),   # short, no transcript
+             call(LEAD["ProspectID"], "2026-11-13 09:00:00", secs=300, caller="Riya Sen", transcript="Fee is 60,000.")]
+    e = find.pick(LEAD, hist, calls, DAY)
+    assert e["primary_caller"] == "Riya Sen" and [c["duration"] for c in e["calls"]] == [900, 50, 300]
+    assert [c["caller"] for c in e["other_calls"]] == ["Karan Mehta"] and not e.get("moved_without_call")
+    text = reading.day_text(e)
+    assert text.index("CONTEXT, NOT SCORED") < text.index("Karan's intro") < text.index("SCORED CALLS: Riya Sen") < text.index("budget") < text.index("60,000")
+    assert "12:30 IST" not in text and "1 answered call under 2 minutes with no transcript" in text
+    # "System" on the stage change: the caller of the last conversation before it is the primary.
+    e = find.pick(LEAD, [stage("2026-11-13 09:43:00", "Discovery Call Done")], calls, DAY)
+    assert e["primary_caller"] == "Riya Sen"
+    # One counsellor only: the text is exactly as before (no CONTEXT section).
+    e = find.pick(LEAD, hist, calls[1:], DAY)
+    assert e["other_calls"] == [] and "CONTEXT" not in reading.day_text(e)

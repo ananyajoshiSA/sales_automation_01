@@ -26,11 +26,10 @@ def test_window_runs_from_the_real_discovery_move_to_the_move_with_the_discovery
              call("2026-10-28 05:08:00", secs=1319), call("2026-10-28 09:43:00", secs=10),  # short: not read
              call("2026-10-28 10:02:00", status="NotAnswered", secs=6),
              call("2026-11-13 06:18:00", secs=1046),                                       # 11:48 IST, ends after the move: counts
-             call("2026-11-13 07:00:00", secs=900),                                        # 12:30 IST, after the move, same day: read
-             call("2026-11-13 18:40:00", secs=700)]                                        # 14 Nov 00:10 IST, next day: never read
+             call("2026-11-13 07:00:00", secs=900)]                                        # after the move: never read
     e = find.pick(LEAD, hist, calls, DAY)
     assert e["start_reason"] == "discovery" and e["window_start_utc"] == "2026-10-23 14:33:00"
-    assert [c["duration"] for c in e["calls"]] == [1319, 1046, 900]
+    assert [c["duration"] for c in e["calls"]] == [1319, 1046]
     assert [c["duration"] for c in e["background"]] == [99, 1091]
     assert e["not_read"] == {"unanswered": 1, "short": 1} and not e.get("moved_without_call")
     assert find.pick(LEAD, hist, calls, "2026-11-12") is None
@@ -65,7 +64,7 @@ def test_one_call_stored_as_two_activities_is_read_once():
              call("2026-11-12 05:00:00", user_id="u2", caller="Caller Two")]     # same time, another caller: two calls
     e = find.pick(LEAD, hist, calls, DAY)
     assert [c["activity_id"] for c in e["background"]] == ["a-twin"]           # the copy with the recording is kept
-    assert len(e["calls"]) == 2
+    assert len(e["calls"]) == 1 and len(e["other_calls"]) == 1                  # both kept; the second caller's is context
 
 
 def test_no_real_conversation_in_the_window_means_moved_without_a_conversation(tmp_path):
@@ -101,35 +100,11 @@ def result(**kw) -> dict:
     return {**r, **kw}
 
 
-def test_calls_later_on_the_move_day_are_read_with_the_rest_but_cannot_excuse_a_move_without_a_conversation(tmp_path):
-    hist = [stage("2026-11-10 05:00:00", DCD), stage("2026-11-13 06:38:00", FU)]          # moved 13 Nov 12:08 IST
-    calls = [call("2026-11-10 04:30:00", transcript="discovery"),
-             call("2026-11-12 05:00:00", secs=700, transcript="Fee is 60,000, EMI available."),
-             call("2026-11-13 09:00:00", secs=95, transcript="Sending the payment link on WhatsApp now.")]  # 14:30 IST, same day
-    e = find.pick(LEAD, hist, calls, DAY)
-    assert [c["duration"] for c in e["calls"]] == [700, 95] and not e.get("moved_without_call")
-    text = reading.lead_text(e)
-    assert text.index("Fee is 60,000") < text.index("the calls below came later the same day") < text.index("payment link")
-    assert "what the counsellor said in any of them counts as said" in reading.pack_item(e)["custom_instructions"]
-    assert reading.pack_item(e)["scored_call_labels"] == ["12-11 10:30", "13-11 14:30"]
-    # Only a real conversation before the move counts: a 2+ min call later that day does not undo a move made without one.
-    calls = [call("2026-11-10 04:30:00"), call("2026-11-12 05:00:00", secs=45), call("2026-11-13 09:00:00", secs=600)]
-    e = find.pick(LEAD, hist, calls, DAY)
-    assert e["moved_without_call"] and [c["duration"] for c in e["calls"]] == [45, 600]
-    assert e["first_call_after"]["duration"] == 600 and "No conversation since" in report.moved_text(e)[0]
-    calls = [call("2026-11-10 04:30:00"), call("2026-11-12 05:00:00", secs=300), call("2026-11-13 09:00:00", secs=600)]
-    e = find.pick(LEAD, hist, calls, DAY)
-    assert not e.get("moved_without_call")
-    assert reading.real_left(e, {"not_a_conversation": ["12-11 10:30"]}) == []     # the only real call before it was voicemail
-    assert "after the move, same day" in report._li_call(e["calls"][1], set(), e) and "after the move" not in report._li_call(e["calls"][0], set(), e)
-
-
 def test_reader_text_marks_background_and_scored_calls_and_the_custom_instructions_name_the_window():
     e = entry()
     text = reading.lead_text(e)
     assert text.index("BACKGROUND, NOT SCORED") < text.index("financial issue") < text.index("SCORED CALLS") < text.index("six dollars")
-    assert "=== CALL 12-11 10:30 IST" in text and "to the end of 13-11-2026, the day of the move to Follow Up For Closure at 12:08 IST" in text
-    assert "came later the same day" not in text
+    assert "=== CALL 12-11 10:30 IST" in text and "up to the move to Follow Up For Closure on 13-11-2026 12:08 IST" in text
     ci = reading.pack_item(e)["custom_instructions"]
     assert "These are 2 follow-up calls" in ci and "The 1 call under BACKGROUND" in ci and "never score them" in ci and "next 48 hours count from the move" in ci
     assert reading.pack_item(e)["scored_call_labels"] == ["12-11 10:30", "12-11 13:30"]
@@ -258,3 +233,46 @@ def test_under_review_and_late_days_are_marked_and_the_email_gets_a_note(tmp_pat
     assert [r["What to do"] for r in rows if r["Review status"] != "Final"] == [hold.DONT_ACT]
     doc = pages[out["summary_pdf"]]
     assert "class=rev" in doc and "UNDER REVIEW (don&#39;t act yet)" in doc and "1 more moved without a conversation" in doc
+
+
+def tag(created_utc: str, current: str, by: str) -> dict:
+    return {"CreatedOn": created_utc, "Data": [{"Key": "CurrentStage", "Value": current}, {"Key": "CreatedBy", "Value": by}]}
+
+
+def test_only_the_tagging_counsellors_calls_are_scored_and_another_counsellors_are_context():
+    hist = [stage("2026-11-10 05:00:00", DCD), tag("2026-11-13 06:38:00", FU, "Riya Sen")]      # Riya tagged at 12:08 IST
+    calls = [call("2026-11-10 04:30:00", caller="Avani", transcript="discovery"),
+             call("2026-11-12 05:00:00", secs=400, caller="Karan Mehta", transcript="Karan pitched the course."),
+             call("2026-11-13 04:00:00", secs=700, caller="Riya Sen", transcript="The fee is 60,000."),
+             call("2026-11-13 06:00:00", secs=300, caller="Riya Sen", transcript="Sending the EMI link now.")]
+    e = find.pick(LEAD, hist, calls, DAY)
+    assert e["primary_caller"] == "Riya Sen" and [c["duration"] for c in e["calls"]] == [700, 300]
+    assert [c["caller"] for c in e["other_calls"]] == ["Karan Mehta"] and "Karan Mehta" in e["note"]
+    text = reading.lead_text(e)
+    assert text.index("CONTEXT, NOT SCORED") < text.index("Karan pitched") < text.index("SCORED CALLS") < text.index("60,000") < text.index("EMI link")
+    ci = reading.pack_item(e)["custom_instructions"]
+    assert "by the counsellor who moved it" in ci and "counts as said" in ci and "The calls under CONTEXT are by another counsellor" in ci
+    assert report.callers(e) == "Riya Sen"
+    pdf = report._li_call(e["other_calls"][0], extra=" · other counsellor, context only")
+    assert "other counsellor, context only" in pdf
+    # LeadSquared records "System" (or a team leader who never spoke to the lead): the last real conversation decides.
+    for by in ("System", "Team Leader"):
+        e = find.pick(LEAD, [stage("2026-11-10 05:00:00", DCD), tag("2026-11-13 06:38:00", FU, by)], calls, DAY)
+        assert e["primary_caller"] == "Riya Sen" and [c["caller"] for c in e["other_calls"]] == ["Karan Mehta"]
+    # The tagger had a real conversation but someone else spoke last: the tagger is still the primary.
+    e = find.pick(LEAD, [stage("2026-11-10 05:00:00", DCD), tag("2026-11-13 06:38:00", FU, "Karan Mehta")], calls, DAY)
+    assert e["primary_caller"] == "Karan Mehta" and [c["caller"] for c in e["other_calls"]] == ["Riya Sen", "Riya Sen"]
+
+
+def test_short_calls_with_no_transcript_are_left_out_of_the_text_and_the_pdf():
+    hist = [stage("2026-11-10 05:00:00", DCD), stage("2026-11-13 06:38:00", FU)]
+    calls = [call("2026-11-10 04:30:00", transcript="discovery"),
+             call("2026-11-13 04:00:00", secs=700, transcript="The fee is 60,000, EMI available."),
+             call("2026-11-13 05:00:00", secs=55, transcript=None),             # short, nothing to read: left out
+             call("2026-11-13 05:30:00", secs=400, transcript=None)]            # 2+ min with no transcript: still listed
+    e = find.pick(LEAD, hist, calls, DAY)
+    text = reading.lead_text(e)
+    assert "=== CALL 13-11 10:30 IST" not in text and "=== CALL 13-11 11:00 IST" in text
+    assert "1 answered call under 2 minutes with no transcript not shown" in text
+    assert reading.pack_item(e)["scored_call_labels"] == ["13-11 09:30", "13-11 11:00"]
+    assert "These are 2 follow-up calls" in reading.pack_item(e)["custom_instructions"]

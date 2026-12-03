@@ -1,9 +1,7 @@
 """Which leads to audit for a day, and which of their calls are scored.
 
 A lead counts when its LeadSquared stage changed to "Follow Up For Closure" during IST day D. Its window ends at the
-end of IST day D, so every call with the lead that day is read together, including calls after the move (a counsellor
-often finishes in a second call what the first one started). Calls on later days are never read. The window starts at
-the latest of:
+last such move on D (a call in progress at that moment counts; later calls are never read) and starts at the latest of:
 
 - the last real move into Discovery Call Done before the window end. A move counts as real when an answered call of
   30+ s started in the 2 hours before it; a stage set with no conversation (for example the bulk update of 13 Oct 2026)
@@ -12,9 +10,12 @@ the latest of:
   came back is judged on the calls since it last came in;
 - 30 days before the window end (never further back).
 
-Scored calls: every answered call of 30+ s in the window, read together. The lead is scored only if a call before the
-move is a real conversation (answered, 120+ s, the shared definition); otherwise it is listed as "moved without a
-conversation", even if the counsellor called later that day.
+Scored calls: the answered calls of 30+ s in the window by the counsellor who tagged the lead, read together as one
+conversation. That counsellor is the one LeadSquared names on the move when they had a real conversation with the lead
+in the window; otherwise (the move is often recorded as "System" or as a team leader's batch move) the caller of the
+last real conversation before the move. Another counsellor's calls in the window are context, never scored. The lead
+is scored only if a call in the window is a real conversation (answered, 120+ s, the shared definition); otherwise it
+is listed as "moved without a conversation".
 Background (read, never scored): the calls on the day of that Discovery Call Done move, up to the move.
 
 LeadSquared has no company-wide stage-change list, so the day's leads are found from the stage history of leads now
@@ -85,11 +86,6 @@ def _brief(c: dict | None) -> dict | None:
     return c and {k: c.get(k) for k in ("start_utc", "caller", "duration", "status")}
 
 
-def before_move(c: dict, entry: dict) -> bool:
-    """True for a call that started before the lead's last move into the stage on its day."""
-    return _start(c) < utc(entry["moved_utc"])
-
-
 def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict | None:
     """The audit entry for a lead moved to Follow Up For Closure on ``day``, or None if it wasn't.
 
@@ -98,7 +94,6 @@ def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict |
     if not moves:
         return None
     end, first = moves[-1], moves[0]
-    day_end = day_window(day)[1]
     prev_fu = next((t for t in reversed(dfind.stage_changes_to(history, STAGE)) if t < first), None)
     dcd, any_dcd = real_dcd_move(history, calls, end)
     floor = end - timedelta(days=MAX_DAYS)
@@ -107,30 +102,34 @@ def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict |
     if start < floor:
         start, reason = floor, "30_days"
     mine = sorted((c for c in once(calls) if _start(c)), key=lambda c: c["start_utc"])
-    inside = [c for c in mine if start <= _start(c) < day_end]
-    scored = [c for c in inside if answered(c)]
-    pre_move = [c for c in scored if _start(c) < end]
+    inside = [c for c in mine if start <= _start(c) < end]
+    window = [c for c in inside if answered(c)]
+    who = dfind.primary_caller(dfind.tagged_by(history, end, STAGE), window, real)
+    scored, others = dfind.by_counsellor(window, who)
     background = []
     if dcd:
         d0 = datetime.strptime(dcd.astimezone(IST).strftime("%Y-%m-%d"), "%Y-%m-%d").replace(tzinfo=IST)
-        background = [c for c in mine if d0 <= _start(c) < dcd and answered(c) and c not in scored]
+        background = [c for c in mine if d0 <= _start(c) < dcd and answered(c) and c not in window]
     note = []
     if any_dcd and any_dcd != dcd:
         note.append(f"Discovery Call Done on {any_dcd.astimezone(IST).strftime('%d-%m-%Y %H:%M')} IST had no answered call in the "
                     f"{DCD_CALL_HOURS} hours before it, so it was not used as the start")
     if len(moves) > 1:
         note.append(f"Moved to {STAGE} {len(moves)} times that day; the last move ends the window")
+    if others:
+        names = ", ".join(dict.fromkeys(c.get("caller") for c in others))
+        note.append(f"Calls by another counsellor ({names}) are context only; {who}'s calls are scored")
     entry = {"lead": lead, "calls_day": day, "moved_utc": end.strftime(FMT), "window_start_utc": start.strftime(FMT),
              "start_reason": reason, "dcd_utc": dcd.strftime(FMT) if dcd else None,
              "prev_follow_up_utc": prev_fu.strftime(FMT) if prev_fu else None,
-             "calls": scored, "background": background,
+             "calls": scored, "background": background, "other_calls": others, "primary_caller": who,
              "not_read": {"unanswered": sum(c.get("status") != "Answered" for c in inside),
                           "short": sum(c.get("status") == "Answered" and not answered(c) for c in inside)},
              "note": ". ".join(note)}
-    if not any(real(c) for c in pre_move):
+    if not any(real(c) for c in window):
         before = [c for c in mine if _start(c) < end and real(c)]
         after = [c for c in mine if _start(c) >= end and real(c)]
-        hint = next((c.get("caller") for c in (pre_move[::-1] + before[-1:] + after[:1]) if c.get("caller")), None)
+        hint = next((c.get("caller") for c in (window[::-1] + before[-1:] + after[:1]) if c.get("caller")), None)
         entry.update(moved_without_call=True, last_call_before=_brief(before[-1] if before else None),
                      first_call_after=_brief(after[0] if after else None), caller_hint=hint)
     return entry

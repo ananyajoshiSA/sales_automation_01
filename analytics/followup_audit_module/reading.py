@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 
 from analytics.discovery_audit_module import reading as dr
-from analytics.followup_audit_module.find import STAGE, before_move, real
+from analytics.followup_audit_module.find import STAGE, real
 from integrations.timeutil import IST, utc
 
 PROMPT = dr.PROMPT
@@ -21,7 +21,7 @@ READER = Path(__file__).with_name("prompts") / "reader.md"
 PER_PACK = 4
 
 lead_key, totals, relaxed_label, strict_label, pdf_band = dr.lead_key, dr.totals, dr.relaxed_label, dr.strict_label, dr.pdf_band
-finished, SHEET_COLUMNS, IIT = dr.finished, dr.SHEET_COLUMNS, dr.IIT
+finished, SHEET_COLUMNS, IIT, shown = dr.finished, dr.SHEET_COLUMNS, dr.IIT, dr.shown
 
 
 def ist(s: str | None, fmt: str = "%d-%m-%Y %H:%M") -> str:
@@ -56,14 +56,15 @@ def lead_text(entry: dict) -> str:
         parts.append(f"##### BACKGROUND, NOT SCORED: the discovery call(s) on {ist(entry['dcd_utc'], '%d-%m-%Y')} before the move "
                      f"to Discovery Call Done at {ist(entry['dcd_utc'], '%H:%M')} IST #####")
         parts += [_call(c) for c in entry["background"]]
-    parts.append(f"##### SCORED CALLS: from {start_text(entry)} to the end of {ist(entry['moved_utc'], '%d-%m-%Y')}, the day of the "
-                 f"move to {STAGE} at {ist(entry['moved_utc'], '%H:%M')} IST #####")
-    later = False
-    for c in entry["calls"]:
-        if not later and not before_move(c, entry):
-            later = True
-            parts.append(f"----- the move to {STAGE} at {ist(entry['moved_utc'], '%H:%M')} IST; the calls below came later the same day -----")
-        parts.append(_call(c))
+    others = [c for c in entry.get("other_calls") or [] if shown(c)]
+    if others:
+        parts.append("##### CONTEXT, NOT SCORED: calls in this window by another counsellor, not the one who moved the lead #####")
+        parts += [_call(c) for c in others]
+    parts.append(f"##### SCORED CALLS: from {start_text(entry)} up to the move to {STAGE} on {ist(entry['moved_utc'])} IST #####")
+    parts += [_call(c) for c in entry["calls"] if shown(c)]
+    hidden = sum(not shown(c) for c in entry["calls"])
+    if hidden:
+        parts.append(f"({hidden} answered call{'s' if hidden != 1 else ''} under 2 minutes with no transcript not shown: nothing to read)")
     nr = entry.get("not_read") or {}
     if nr.get("unanswered") or nr.get("short"):
         parts.append(f"({nr.get('unanswered', 0)} unanswered and {nr.get('short', 0)} under-30-second calls in this window are not shown)")
@@ -75,12 +76,14 @@ def calls_word(n: int) -> str:
 
 
 def custom_instructions(entry: dict) -> str:
-    n = len(entry["calls"])
+    n = sum(shown(c) for c in entry["calls"])
     bg = (f" The {calls_word(len(entry['background']))} under BACKGROUND are the discovery call: use them only to understand the lead "
           "(profile, pain, goals, what was promised); never score them, flag them or coach on them.") if entry.get("background") else ""
-    return (f"These are {calls_word(n).replace('call', 'follow-up call')} with this lead, from {start_text(entry)} to the end of the day "
-            f"of the move to {STAGE} ({ist(entry['moved_utc'])} IST), read together as one conversation in time order: what the "
-            f"counsellor said in any of them counts as said.{bg} Judge the lead as it stood at "
+    ctx = (" The calls under CONTEXT are by another counsellor: use them only to understand the lead; never score them, flag them, "
+           "coach on them or name that counsellor in Caller Name.") if any(shown(c) for c in entry.get("other_calls") or []) else ""
+    return (f"These are {calls_word(n).replace('call', 'follow-up call')} with this lead by the counsellor who moved it, from "
+            f"{start_text(entry)} up to the move to {STAGE} on {ist(entry['moved_utc'])} IST, read together as one conversation in "
+            f"time order: what the counsellor said in any of them counts as said.{bg}{ctx} Judge the lead as it stood at "
             f"the end of the last scored call; the next 48 hours count from the move. Discovery-focused cells describe what these "
             f"calls show (write \"Not discussed\" where they do not cover it). Any scored call that is voicemail, an IVR menu, a "
             f"recorded message or one-sided goes in not_a_conversation and is not judged.")
@@ -92,7 +95,7 @@ def pack_item(entry: dict) -> dict:
     return {"lead_key": lead_key(entry), "moved_on": entry["calls_day"],
             "lead_name_in_crm": " ".join(x for x in (l.get("FirstName"), l.get("LastName")) if x) or None,
             "course_in_crm": l.get("mx_Enquired_Course"), "callers_in_crm": names,
-            "scored_call_labels": [label(c) for c in entry["calls"]],
+            "scored_call_labels": [label(c) for c in entry["calls"] if shown(c)],
             "custom_instructions": custom_instructions(entry), "note": entry.get("note") or "", "transcript": lead_text(entry)}
 
 
@@ -136,8 +139,6 @@ def check(path: str, entry: dict) -> list[str]:
 
 
 def real_left(entry: dict, result: dict) -> list[dict]:
-    """The real conversations (answered, 2+ min) before the move, once Claude's not-a-conversation calls are taken out.
-    A call later the same day is read and scored, but cannot make up for a move made without a conversation."""
+    """The real conversations (answered, 2+ min) left once Claude's not-a-conversation calls are taken out."""
     nac = set(result.get("not_a_conversation") or [])
-    return [c for c in entry["calls"] if real(c) and label(c) not in nac and before_move(c, entry)]
-
+    return [c for c in entry["calls"] if real(c) and label(c) not in nac]
