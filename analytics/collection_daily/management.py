@@ -431,7 +431,7 @@ class Management:
             out.append(f"<b>The team made only {quiet[0]} calls on collection leads on {self.yday:%A}, against about {quiet[1]} on a usual "
                        "day.</b> Find out why (a day off, a meeting or a dialer problem) and check that calling is back to normal by 11:00.")
         if zero:
-            out.append(f"<b>Speak to the {len(zero)} callers who have had no payment since {e(self.window)}.</b> Ask each one what they "
+            out.append(f"<b>Speak to the {len(zero)} callers with {self.month:%B} money still to collect who have had no payment since {e(self.window)}.</b> Ask each one what they "
                        "will collect today. Start with those who have the most money still to collect: "
                        + ", ".join(f"{e(first(o))} ({lakh(held[o])})" for o in zero) + ".")
         due = {tl: self.money_groups(t) for tl, t in self.by_tl.items()}
@@ -689,10 +689,11 @@ class Management:
                          ("Asked for a refund or to cancel", "20%"), ("Paid in full, still open in LeadSquared", "16%")], rows, {i: "n" for i in range(1, 6)})
                 + (table([("Bootcamp", "28%"), ("Recovered", "10%"), ("Still to collect (leads · ₹)", "16%"), (f"Received since {e(self.window)}", "14%"),
                           ("Callers with the most to collect: leads (₹)", "32%")], camps, {i: "n" for i in range(1, 4)}) if camps else "")
-                + (f'<p class="muted">{len(rest)} more {self.before:%B} bootcamps have {sum(b["open"] for b in rest)} leads and '
-                   f'{lakh(sum(b["open_rs"] for b in rest))} still to collect.</p>' if rest else "")
-                + f'<p class="muted">These leads are listed, money due today first, in the last section of each team leader\'s report and at '
-                  f'the bottom of each caller\'s Excel list. Balances are from the pool sheet ({self.before:%B} bootcamps) and the community sheet.</p>')
+                + '<p class="muted">'
+                + (f'{len(rest)} more {self.before:%B} bootcamps have {sum(b["open"] for b in rest)} leads and '
+                   f'{lakh(sum(b["open_rs"] for b in rest))} still to collect. ' if rest else "")
+                + "These leads are at the end of each team leader's report and the bottom of each caller's Excel list, money due today first. "
+                  "Balances from the pool sheet and the community sheet.</p>")
 
     def html(self, checked: str = "") -> str:
         head = (f'<div class="band"><small>Collections · {e(TEAM_ADS[self.side])} · for {e(HEADS[self.side])}</small>'
