@@ -431,9 +431,13 @@ class Management:
             out.append(f"<b>The team made only {quiet[0]} calls on collection leads on {self.yday:%A}, against about {quiet[1]} on a usual "
                        "day.</b> Find out why (a day off, a meeting or a dialer problem) and check that calling is back to normal by 11:00.")
         if zero:
-            out.append(f"<b>Speak to the {len(zero)} callers with {self.month:%B} money still to collect who have had no payment since {e(self.window)}.</b> Ask each one what they "
-                       "will collect today. Start with those who have the most money still to collect: "
-                       + ", ".join(f"{e(first(o))} ({lakh(held[o])})" for o in zero) + ".")
+            if len(zero) == 1:
+                out.append(f"<b>Speak to {e(first(zero[0]))}, the one caller with {self.month:%B} money still to collect ({lakh(held[zero[0]])}) who "
+                           f"has had no payment since {e(self.window)}.</b> Ask what they will collect today.")
+            else:
+                out.append(f"<b>Speak to the {len(zero)} callers with {self.month:%B} money still to collect who have had no payment since {e(self.window)}.</b> "
+                           "Ask each one what they will collect today. Start with those who have the most money still to collect: "
+                           + ", ".join(f"{e(first(o))} ({lakh(held[o])})" for o in zero) + ".")
         due = {tl: self.money_groups(t) for tl, t in self.by_tl.items()}
         n, rs = sum(len(g["due"]) for g in due.values()), sum(sum(g["due"]) for g in due.values())
         if n:
@@ -637,8 +641,9 @@ class Management:
             if behind:
                 items.append(f"{behind} leads are enrolled in LeadSquared but have no payment in the enrolment sheet. Check each payment "
                              "and add it to the sheet. These leads are counted as enrolled.")
-        items.append(f"{not_tried} of the {len(fresh)} leads given to callers on {self.yday:%A} had not been called by "
-                     f"{self.cut.astimezone(IST):%H:%M} today.")
+        if fresh:
+            items.append(f"{not_tried} of the {len(fresh)} leads given to callers on {self.yday:%A} had not been called by "
+                         f"{self.cut.astimezone(IST):%H:%M} today.")
         return "<h2>Records to fix</h2><ul>" + "".join(f"<li>{x}</li>" for x in items) + "</ul>"
 
     REASONS = {"No card or loan route": "have no credit card or cannot get a loan", "Wants later or no time": "want to pay later or say they have no time",
