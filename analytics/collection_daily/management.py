@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import os
+import re
 import statistics
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
@@ -181,6 +182,8 @@ def recovery(rows: list[dict], callers) -> int | None:
 
 
 class Management:
+    top_camps = 5  # earlier-month bootcamps listed by name (main lowers it when the report would run past three pages)
+
     def __init__(self, side: str, run_dir: str, day: date, prev_pool: str, week_ago_pool: str, compliance: list[dict],
                  paid_as_enrolled: bool = False):
         self.side, self.day, self.yday = side, day, day - timedelta(days=1)
@@ -466,7 +469,7 @@ class Management:
         if late:  # earlier months' money due today, after this month's points (the user, 2 Dec 2026)
             rs = sum(self.by_tl[l["tl"]].balance(l) or 0 for l, *_ in late)
             out = out[:4] + [f"<b>{len(late)} {self.before:%B} leads ({lakh(rs)}) promised to pay by today, or are late.</b> They are at the "
-                             "bottom of each team leader's report; ask how many have paid by 13:00."]
+                             f"bottom of each team leader's report; ask how many have paid by {max(13, now_ist().hour + 2):02d}:00."]
         return '<h2>What to do today</h2><ol class="acts">' + "".join(f"<li>{x}</li>" for x in out[:5]) + "</ol>"
 
     def worked(self) -> str:
@@ -624,8 +627,8 @@ class Management:
         not_tried = sum(1 for l in fresh if not any(c["out"] and c["t"] >= l["allocated"] for c in l["calls"]))
         items = []
         if paid:
-            items.append(f"{paid} leads have paid in full according to the pool sheet but are still open in LeadSquared. Finance should confirm, "
-                         "then move them to Course Enrolled.")
+            items.append(f"Paid in full according to the pool sheet but still open in LeadSquared: {paid} leads. Finance should confirm, "
+                         "then move each one to Course Enrolled.")
         if self.moved:
             items.append(f"{len(self.moved)} leads paid in full according to the pool sheet are counted as enrolled in this report. Finance "
                          "should confirm, then move them to Course Enrolled in LeadSquared.")
@@ -684,8 +687,8 @@ class Management:
         rows.append(["<b>Whole team</b>", f"<b>{tot['n']} · {lakh(tot['rs'])}</b>", f"<b>{tot['hot']}</b>", f"<b>{tot['pay']} · {lakh(tot['pay_rs'])}</b>",
                      f"<b>{tot['ref']} · {lakh(tot['ref_rs'])}</b>", f"<b>{tot['paid']}</b>"])
         camps, open_camps = [], sorted((b for b in self.camps(self.sheet_before) if b["open"]), key=lambda b: -b["open_rs"])
-        rest = open_camps[5:]  # the five with the most money still to collect; the rest added up, to stay within three pages
-        for b in open_camps[:5]:
+        rest = open_camps[self.top_camps:]  # those with the most money still to collect; the rest added up, to stay within three pages
+        for b in open_camps[:self.top_camps]:
             top = sorted(b["holders"].items(), key=lambda h: -h[1][1])[:3]
             camps.append([f"<b>{e(b['name'])}</b>", f"{pct(b['rec'], b['n'])}%", f"{b['open']} · {lakh(b['open_rs'])}",
                           red(lakh(b["cash"]), b["cash"] <= 0), ", ".join(f"{e(first(o))} {h[0]} ({lakh(h[1])})" for o, h in top) or "—"])
@@ -715,6 +718,15 @@ class Management:
                         f"<style>{CSS}{EXTRA_CSS}{MGMT_CSS}</style></head><body>{p1}{p2}{p3}</body></html>")
 
 
+TOP_CAMPS = (5, 3, 1)  # earlier-month bootcamps listed by name, tried in turn until the report fits
+MAX_PAGES = 3
+
+
+def pdf_pages(path: str) -> int:
+    """Pages in a PDF written by Chrome (counts its page objects; no PDF library needed)."""
+    return len(re.findall(rb"/Type\s*/Page(?!s)", open(path, "rb").read()))
+
+
 def main() -> None:
     from analytics.collection_daily.checks import against_morning
     ap = argparse.ArgumentParser()
@@ -734,7 +746,10 @@ def main() -> None:
     print(f"{n} numbers checked against this morning's reports and the pool sheet: all match")
     os.makedirs(a.out_dir, exist_ok=True)
     path = os.path.join(a.out_dir, f"Collections - where to act - {TEAM_ADS[a.side].split(' (')[0]} - {day:%a %d %b %Y}.pdf")
-    write_pdf(m.html(f"Checked before sending: {n} numbers match this morning's team leader reports and the pool sheet's MIS."), path)
+    for m.top_camps in TOP_CAMPS:  # a long callers' list can push page 3 over: fewer earlier-month bootcamps listed, the rest added up
+        write_pdf(m.html(f"Checked before sending: {n} numbers match this morning's team leader reports and the pool sheet's MIS."), path)
+        if pdf_pages(path) <= MAX_PAGES:
+            break
     print(path)
 
 

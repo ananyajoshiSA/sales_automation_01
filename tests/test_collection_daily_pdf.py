@@ -187,3 +187,10 @@ def test_management_mis_from_sheet_counts_like_the_mis_tab():
     (m,) = mis_from_sheet(rows, "Puja / Anmol")
     assert (m["side"], m["day"], m["all_teams"], m["recovered"], m["pending"], m["dropped"]) == ("Anmol", "2026-11-28", 5, 2, 2, 1)
     assert (m["recovered_amount"], m["pending_amount"], m["dropped_amount"], m["price"]) == (109600, 95000, 49000, [49600, 51000])
+
+
+def test_pdf_pages_counts_page_objects_not_the_page_tree(tmp_path):
+    from analytics.collection_daily.management import pdf_pages
+    p = tmp_path / "x.pdf"
+    p.write_bytes(b"<< /Type /Pages /Count 3 >> << /Type /Page >> << /Type/Page >> << /Type /Page /Parent 1 0 R >>")
+    assert pdf_pages(str(p)) == 3
