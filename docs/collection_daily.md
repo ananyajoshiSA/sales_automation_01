@@ -148,6 +148,10 @@ complete alone: the sheet had 18 payments LeadSquared did not show yet, and miss
 confirms paid. Leads where the two disagree are listed under records to fix (TL report) and counted in the
 where-to-act report. Anmol's team keeps LeadSquared only.
 
+The month tabs are found by their columns, not their names (`enrolments.read_month_tabs`): on 4 Dec 2026 the team
+started December in "Changemaker" and moved November to "Changemaker - nov". Tabs read: every month tab from
+November on, plus "Changemakers_oct"; September's tab is left out.
+
 ## Follow-ups agreed on calls, and team cover (27 Nov 2026)
 
 - A follow-up is a call-back saved in LeadSquared after a talk, or, when none is saved for that talk, the next call

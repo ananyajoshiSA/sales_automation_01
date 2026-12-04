@@ -13,7 +13,7 @@ source alone is complete. Leads on which they disagree are kept for the reports 
 The sheet is downloaded tab by tab (``download``); ``apply`` replaces ``enrolled`` / ``enrolled_at`` on the Mayur leads
 and records where the sheet and LeadSquared disagree, so the reports can say so.
 
-    python -m analytics.collection_daily.enrolments <run_dir>      # downloads the November and October tabs
+    python -m analytics.collection_daily.enrolments <run_dir>      # downloads the whole sheet (every month tab) and the linked tab
 """
 
 from __future__ import annotations
@@ -31,7 +31,9 @@ from analytics.collections.tags import tag_date
 from integrations.timeutil import IST
 
 SHEET_ENV = "MAYUR_ENROLMENT_SHEET_ID"  # the sheet's ID, in .env or the environment settings (shared by link: never in code)
-TABS = {"2026-11": 435335311}  # the tab the user linked ("Changemaker", November)
+TABS = {"current": 435335311}  # the tab the user linked ("Changemaker": November until 3 Dec 2026, then December)
+MONTH_HEAD = ("Date", "Couseller Name", "Contact No", "Enrollment")  # a month tab's columns ("Changemaker", "Changemaker - nov", ...)
+MONTH_FROM = date(2026, 11, 1)  # month tabs from November on; October has its own tab (OCT_TAB), September's is out of scope
 OCT_TAB = "Changemakers_oct"  # read from the whole-sheet download: October's payments of the 24 and 31 Oct bootcamps
 SIDE = "Mayur"
 COLLECTION = re.compile(r"^(bootcamp|community) collections - balance payments", re.I)
@@ -77,6 +79,32 @@ def read_csv(text: str) -> list[dict]:
     return out
 
 
+def read_month_tabs(path: str) -> list[dict] | None:
+    """Every month tab of the whole-sheet .xlsx, found by its columns: on 4 Dec 2026 the team started December in
+    "Changemaker" and moved November to "Changemaker - nov", so tabs are not read by name. None when no tab has them."""
+    import openpyxl
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        out, found = [], False
+        for ws in wb.worksheets:
+            it = ws.iter_rows(values_only=True)
+            head = [str(h or "").strip() for h in next(it, ())]
+            if not all(h in head for h in MONTH_HEAD):
+                continue
+            found = True
+            col = {h: i for i, h in enumerate(head) if h}
+            for r in it:
+                g = lambda h: r[col[h]] if h in col and col[h] < len(r) else None
+                if (day := parse_day(g("Date"))) and day < MONTH_FROM:
+                    continue
+                out.append({"date": g("Date"), "caller": g("Couseller Name"), "phone": g("Contact No"), "course": g("Course name"),
+                            "enrollment": g("Enrollment"), "kind": g("Financial status (LawSikho/Bajaj/Credence/Eduvanz)"),
+                            "amount": g("Revenue Collected")})
+        return out if found else None
+    finally:
+        wb.close()
+
+
 def read_oct(path: str) -> list[dict]:
     """The October tab of the whole-sheet .xlsx (different columns from November's)."""
     import openpyxl
@@ -117,12 +145,13 @@ def load(run_dir: str) -> list[dict] | None:
     d = os.path.join(run_dir, "enrol")
     if not os.path.isdir(d):
         return None
-    rows = []
-    for month in TABS:
-        p = os.path.join(d, f"changemaker_{month}.csv")
-        if os.path.exists(p):
-            rows += read_csv(open(p, encoding="utf-8").read())
     x = os.path.join(d, "mayur_enrolments.xlsx")
+    rows = read_month_tabs(x) if os.path.exists(x) else None
+    if rows is None:  # no whole-sheet download with month tabs: the linked tab's CSV (older run folders)
+        rows = []
+        for p in sorted(os.listdir(d)):
+            if p.startswith("changemaker_") and p.endswith(".csv"):
+                rows += read_csv(open(os.path.join(d, p), encoding="utf-8").read())
     if os.path.exists(x):
         rows += read_oct(x)
     return payments(rows)

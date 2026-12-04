@@ -403,3 +403,26 @@ def test_lead_month_follows_the_pool_sheet_not_the_bootcamp_date():
     assert facts.month_of_bootcamp("2026-11-28", months) == "2026-12"
     assert facts.month_of_bootcamp("2026-10-24", months) == "2026-11"
     assert facts.month_of_bootcamp("2026-12-05", months) == "2026-12"  # not filed by the sheet yet: its own month
+
+
+def test_enrolment_sheet_month_tabs_are_found_by_their_columns(tmp_path):
+    # 4 Dec 2026: the team started December in "Changemaker" and moved November to "Changemaker - nov"
+    from openpyxl import Workbook
+    from analytics.collection_daily import enrolments
+    head = ["Date", "Team Name", "Couseller Name", "Student Name", "Contact No", "Email Id", "Course name", "Enrollment",
+            "Financial status (LawSikho/Bajaj/Credence/Eduvanz)", "Revenue Collected"]
+    pay = lambda day, phone: [day, "T", "Caller", "S", phone, "e", "Community: Contract Drafting", "Community Collections - Balance Payments",
+                              "Amount recovered in Lawsikho one shot", 56000]
+    wb = Workbook()
+    for title, rows in (("Changemaker", [pay(datetime(2026, 12, 1), "9000000001")]),
+                        ("Changemaker - nov", [pay(datetime(2026, 11, 2), "9000000002"), ["Grand Total"]]),
+                        ("Changemaker_Sep", [pay(datetime(2026, 9, 5), "9000000003")]), ("Notes", [["anything"]])):
+        ws = wb.create_sheet(title)
+        ws.append(head if title != "Notes" else ["x"])
+        for r in rows:
+            ws.append(r)
+    del wb["Sheet"]
+    os.makedirs(tmp_path / "enrol")
+    wb.save(tmp_path / "enrol" / "mayur_enrolments.xlsx")
+    got = sorted((p["phone"], p["day"]) for p in enrolments.load(str(tmp_path)))
+    assert got == [("9000000001", date(2026, 12, 1)), ("9000000002", date(2026, 11, 2))]  # September's tab is out of scope
