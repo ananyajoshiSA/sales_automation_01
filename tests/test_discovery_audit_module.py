@@ -281,3 +281,27 @@ def test_hold_by_window_or_key_then_clear_and_the_note_is_rewritten_every_build(
     assert hold.write_note(f, "") and (tmp_path / DAY / hold.NOTE).read_text() == ""
     assert hold.late_note(DAY, "2026-11-14") == "" and "LATE" in hold.late_note(DAY, "2026-11-16")
     assert len(hold.attention("", [("r" * 200, 5)] * 4)) <= 600
+
+
+def test_only_the_tagging_counsellors_calls_that_day_are_scored_and_short_ones_without_a_transcript_are_left_out():
+    hist = [stage("2026-11-13 09:43:00", "Discovery Call Done", by="Riya Sen")]                  # 15:13 IST
+    calls = [call(LEAD["ProspectID"], "2026-11-13 05:00:00", secs=400, caller="Karan Mehta", transcript="Karan's intro."),
+             call(LEAD["ProspectID"], "2026-11-13 06:00:00", secs=900, caller="Riya Sen", transcript="My budget is tight."),
+             call(LEAD["ProspectID"], "2026-11-13 07:00:00", secs=50, caller="Riya Sen", transcript=None),   # short, no transcript
+             call(LEAD["ProspectID"], "2026-11-13 09:00:00", secs=300, caller="Riya Sen", transcript="Fee is 60,000.")]
+    e = find.pick(LEAD, hist, calls, DAY)
+    assert e["primary_caller"] == "Riya Sen" and [c["duration"] for c in e["calls"]] == [900, 50, 300]
+    assert [c["caller"] for c in e["other_calls"]] == ["Karan Mehta"] and not e.get("moved_without_call")
+    text = reading.day_text(e)
+    assert text.index("CONTEXT, NOT SCORED") < text.index("Karan's intro") < text.index("SCORED CALLS: Riya Sen") < text.index("budget") < text.index("60,000")
+    assert "12:30 IST" not in text and "1 answered call under 2 minutes with no transcript" in text
+    # "System" on the stage change: the caller of the last conversation before it is the primary.
+    e = find.pick(LEAD, [stage("2026-11-13 09:43:00", "Discovery Call Done")], calls, DAY)
+    assert e["primary_caller"] == "Riya Sen"
+    # ... unless the dynamic form behind it names its submitter (its "Initial Enquiry Conversation" record, seconds before).
+    sub = {"EventCode": 103, "CreatedOn": "2026-11-13 09:42:52", "Data": [{"Key": "CreatedByName", "Value": "Karan Mehta"}]}
+    e = find.pick(LEAD, [stage("2026-11-13 09:43:00", "Discovery Call Done"), sub], calls, DAY)
+    assert e["primary_caller"] == "Karan Mehta" and [c["duration"] for c in e["calls"]] == [400]
+    # One counsellor only: the text is exactly as before (no CONTEXT section).
+    e = find.pick(LEAD, hist, calls[1:], DAY)
+    assert e["other_calls"] == [] and "CONTEXT" not in reading.day_text(e)

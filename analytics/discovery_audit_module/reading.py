@@ -75,16 +75,37 @@ def lead_key(entry: dict) -> str:
     return f"{entry['calls_day']}_{entry['lead']['ProspectID'][:8]}"
 
 
-def day_text(entry: dict) -> str:
-    """The lead's calls that day up to the stage change, in time order, as the reader sees it."""
+HIDE_SECS = 120   # an answered call shorter than this with no transcript is left out (CLAUDE.md: real conversation is 120+ s)
+
+
+def shown(c: dict) -> bool:
+    """False for a short answered call with no transcript: there is nothing to read, and listing it only made the
+    reader report things as missing that the counsellor said in the call that has a transcript."""
+    return not (c.get("status") == "Answered" and (c.get("duration") or 0) < HIDE_SECS and not c.get("transcript"))
+
+
+def _day_call(c: dict) -> str:
     from analytics.discovery_audit_module.find import ist_hm
+    head = f"=== CALL at {ist_hm(c['start_utc'])} IST · {c.get('direction')} · {c.get('status')} · {c.get('duration') or 0} s"
+    if c.get("status") != "Answered":
+        return head + " · not answered ==="
+    return head + " ===\n" + (c.get("transcript") or "(no transcript found)")
+
+
+def day_text(entry: dict) -> str:
+    """The lead's calls that day up to the stage change, in time order, as the reader sees it. Another counsellor's
+    calls come first as context; short calls with no transcript are left out."""
     parts = []
-    for c in entry["calls"]:
-        head = f"=== CALL at {ist_hm(c['start_utc'])} IST · {c.get('direction')} · {c.get('status')} · {c.get('duration') or 0} s"
-        if c.get("status") != "Answered":
-            parts.append(head + " · not answered ===")
-        else:
-            parts.append(head + " ===\n" + (c.get("transcript") or "(no transcript found)"))
+    others = [c for c in entry.get("other_calls") or [] if shown(c)]
+    if others:
+        parts.append("##### CONTEXT, NOT SCORED: calls that day by another counsellor, not the one who moved the lead #####")
+        parts += [_day_call(c) for c in others]
+        parts.append(f"##### SCORED CALLS: {entry.get('primary_caller')}'s calls that day up to the move #####")
+    parts += [_day_call(c) for c in entry["calls"] if shown(c)]
+    hidden = sum(not shown(c) for c in entry["calls"])
+    if hidden:
+        parts.append(f"({hidden} answered call{'s' if hidden != 1 else ''} under {HIDE_SECS // 60} minutes with no transcript "
+                     "not shown: nothing to read)")
     return "\n\n".join(parts)
 
 

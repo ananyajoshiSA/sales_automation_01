@@ -60,8 +60,16 @@ it waited, so 18 Nov went out a day late and 17 Nov not at all. From now on:
   2 hours before it (a stage set without a conversation, such as the bulk update of 13 Oct 2026, does not count);
   (2) the lead's previous move into Follow Up For Closure, so a lead that left and came back is judged on the calls
   since; (3) 30 days before the move. Never further back.
-- **Scored:** every answered call of 30+ s in the window, oldest first, one row per lead. Unanswered and shorter calls
-  are counted, not shown.
+- **Scored:** the answered calls of 30+ s in the window by the counsellor who moved the lead, oldest first, read
+  together as one conversation (one row per lead), so what they said in any of those calls counts (user rule, 3 Dec
+  2026: "I make the call and I tag"). The tagger is the person LeadSquared names on the move or, when it says
+  "System", whoever submitted the dynamic form behind it. Their calls are scored when they had a real conversation
+  with the lead in the window; otherwise (a team leader's batch move, or no form record) the caller of the last real
+  conversation before the move. "System" means the counsellor submitted the dynamic form and automation 492 moved the stage seconds later; the form record names no one, but the same submission writes an "Initial Enquiry Conversation" record (event 103) whose CreatedByName is the counsellor, so that is the tagger (read once per such lead, `forms.json`; checked 3 Dec 2026: on 30 Nov it matched the last real caller on 54 of 55 named moves). Unanswered and shorter calls are counted, not
+  shown. Answered calls under 2 minutes with no transcript are left out of the reader's text and the PDF (nothing to
+  read; listing them made the PDF call things missing that the call with a transcript covered).
+- **Context, not scored:** another counsellor's calls in the window, so the reader knows the lead; never scored,
+  flagged or coached on.
 - **Background, not scored:** the calls on the day of that Discovery Call Done move, up to the move (the discovery call),
   so the reader knows the lead's profile and pain. The discovery audit scores that call; it is not scored twice.
 - **Scored only with a real conversation:** at least one answered call of 2+ minutes (the shared definition). Claude
@@ -81,8 +89,8 @@ admission gate. Avoid the Elite job times (07:15, 13:45, 16:45, 21:20 IST) and r
   waits ("Needs a Check", retried the next two mornings, 3 tries in all) only when a 2+ minute call from the last two
   days before the move has no recording, or none of its real calls has one. An older call still without a recording is
   read around and named in the row's note.
-- Credit: the callers on the call records, in order. Stage changes are often "System" or an automation and never credit
-  anyone; a call with no caller is "Unverified".
+- Credit: the callers on the call records, in order. The tagger (above) only decides whose calls are scored; a call with
+  no caller is "Unverified".
 - Scores are computed by code from the reader's five subscores, as in the discovery audit: H from 6.5 (the prompt's
   relaxed rule), a strict column and the PDF's score out of 10 from 7.0.
 - Every quote must match the transcripts word for word (`check`); every compliance decision gets a second reading,

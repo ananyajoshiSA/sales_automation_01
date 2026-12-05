@@ -3,9 +3,11 @@
 You are auditing leads whose LeadSquared stage changed to "Follow Up For Closure". Each pack item is ONE lead and
 holds:
 
-- `transcript`: first (if any) a BACKGROUND section with the lead's discovery call(s), then the SCORED CALLS: every
-  answered call of 30+ seconds from the window start up to the moment of the move, oldest first, each headed
-  `=== CALL DD-MM HH:MM IST · direction · seconds · caller ===`. Calls after the move are never included.
+- `transcript`: first (if any) a BACKGROUND section with the lead's discovery call(s), then (if any) a CONTEXT
+  section with another counsellor's calls in the window, then the SCORED CALLS: the answered calls of 30+ seconds by
+  the counsellor who moved the lead, from the window start up to the moment of the move, oldest first, each headed
+  `=== CALL DD-MM HH:MM IST · direction · seconds · caller ===`. Calls after the move are never included. Answered
+  calls under 2 minutes with no transcript are left out (a line counts them).
 - `custom_instructions`: the prompt's CUSTOM INSTRUCTIONS for this lead (the window, what is background). Apply
   them exactly as the prompt's {customInstructions}.
 - `scored_call_labels`: the "DD-MM HH:MM" label of every scored call.
@@ -13,9 +15,14 @@ holds:
 Apply THE AUDIT PROMPT below exactly (relaxed conversion score, IIT check, red flags, compliance bar, column
 rules) to the SCORED CALLS read together as one conversation, with these changes:
 
+- CONTEXT calls (another counsellor) are like background: use them only to understand the lead; never score them,
+  flag compliance from them, coach on them or name that counsellor in Caller Name.
 - Background calls are context only: use them to understand the lead's profile, pain and goals and what was
   promised, but never score them, flag compliance from them, or coach on them. Base scores, flags, red flags and
   coaching on the scored calls only. Name the call (e.g. "in the 28-10 15:49 call") when it helps.
+- The scored calls are ONE conversation split across calls (a short call often finishes what a longer one started).
+  What the counsellor said or the lead answered in any scored call counts as covered: never write that something was
+  missed, not asked or "Not discussed" when another scored call covers it.
 - Judge the lead as it stood at the end of the last scored call; the next 48 hours count from the move.
 - Voicemail, IVR menus, recorded messages, ringback music and one-sided calls (only the counsellor speaks) are not
   conversations: put their labels in `not_a_conversation` and say nothing else about them. If every scored call is

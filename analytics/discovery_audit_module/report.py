@@ -193,14 +193,17 @@ def review_box(late: str, grouped: list[tuple[str, int]], what: str) -> str:
 def lead_pdf_html(r: dict, history: dict, fresh: str) -> str:
     sh, res, p = r["sheet"], r["result"], r["result"]["pdf"]
     ent = r["entry"]
-    calls = "".join(f"<li>{ist_hm(c['start_utc'])} IST · {e(c.get('status'))} · {mmss(c.get('duration') or 0)} · {e(c.get('caller') or 'no caller logged')}"
-                    f"{'' if c.get('status') != 'Answered' else (' · transcript' if c.get('transcript') else ' · no transcript')}</li>" for c in ent["calls"])
+    li_call = lambda c, extra="": (f"<li>{ist_hm(c['start_utc'])} IST · {e(c.get('status'))} · {mmss(c.get('duration') or 0)} · "
+                                   f"{e(c.get('caller') or 'no caller logged')}"
+                                   f"{'' if c.get('status') != 'Answered' else (' · transcript' if c.get('transcript') else ' · no transcript')}{extra}</li>")
+    calls = "".join(li_call(c) for c in ent["calls"] if reading.shown(c)) + "".join(
+        li_call(c, " · other counsellor, context only") for c in ent.get("other_calls") or [] if reading.shown(c))
     flag = "" if res["compliance_flags"] == "NONE" else f"<div class=flag>COMPLIANCE FLAG — {e(res['compliance_flags'])}</div>"
     bp = "✔ IDENTIFIED" if res["burning_problem"] == "IDENTIFIED" else "✘ NOT IDENTIFIED"
     li = lambda xs: "".join(f"<li>{e(x)}</li>" for x in xs)
     return f"""<!doctype html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
 <h1>CALL FEEDBACK REPORT — LawSikho / SkillArbitrage</h1>
-<div class=mut>Counsellor: {e(sh['Caller Name'])} (LeadSquared: {e(callers(ent))}) · Date: {e(sh['Call Date'])} · calls up to the move to Discovery Call Done, read together</div>
+<div class=mut>Counsellor: {e(sh['Caller Name'])} (LeadSquared: {e(callers(ent))}) · Date: {e(sh['Call Date'])} · their calls up to the move, read together</div>
 {flag}
 <h2>SECTION 1 — CALL INFORMATION</h2><table>
 <tr><th>Date of call</th><td>{e(sh['Call Date'])}</td><th>Lead name</th><td>{e(sh['Lead Name'])} <span class=mut>(LeadSquared: {e(' '.join(x for x in (ent['lead'].get('FirstName'), ent['lead'].get('LastName')) if x))})</span></td></tr>
@@ -420,7 +423,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
     box = review_box(late, hold.groups(held, keys), "lead")
     head = "<tr><th>Lead</th><th>Caller</th><th>Moved</th><th>What happened</th><th>What to do</th></tr>"
     return f"""<!doctype html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
-<h1>Discovery Call Audit — {ddmmyyyy(day)}</h1><div class=mut>All teams · leads moved to "Discovery Call Done" that day · their calls up to the move read together (later follow-ups left out) · data read {e(fresh)} IST</div>
+<h1>Discovery Call Audit — {ddmmyyyy(day)}</h1><div class=mut>All teams · leads moved to "Discovery Call Done" that day · the calls up to the move by the counsellor who moved them, read together (another counsellor's calls are context; later follow-ups left out) · data read {e(fresh)} IST</div>
 {box}<div class=hl><b>For team leaders:</b> {f"{len(crit)} lead{'s' if len(crit) != 1 else ''} heard a prohibited claim; coach those callers today ({e(', '.join(sorted({callers(r['entry']) for r in crit})))})." if crit else "No prohibited claims heard."}
 {f"{len(final)} lead{'s were' if len(final) != 1 else ' was'} moved without a call first ({e(', '.join(f'{c} {k}' for c, k in by_mover.most_common()))}): ask the caller why." if final else ""}
 {f"{len(review)} more moved without a call are under review (listed separately): don't act on them yet." if review else ""}
@@ -440,7 +443,11 @@ HOW = [
     "company-wide list of stage changes, so the day's calls (and the day before) were read, and the stage history of each called lead "
     "now in Discovery Call Done or a later stage was checked. LeadSquared was only read, never written to.",
     "Calls: every call to the lead that day from 00:00 IST up to the moment the stage changed (a call in progress at that moment "
-    "counts), read together as one conversation (one row per lead). Calls after the change are follow-ups and are not read.",
+    "counts) by the counsellor who moved the lead, read together as one conversation (one row per lead), so what was said in any "
+    "of them counts. That counsellor is the one LeadSquared names on the stage change when they spoke to the lead before it; "
+    "otherwise (the change is often recorded as \"System\" or as a team leader's batch move) the caller of the last conversation "
+    "before it. Another counsellor's calls that day are context, never scored. Answered calls under 2 minutes with no transcript "
+    "are left out (nothing to read). Calls after the change are follow-ups and are not read.",
     f"Moved without a call: the discovery call and the stage change happen on the same day, so a lead with no answered call of "
     f"{MIN_CONVERSATION_SECS}+ seconds before the move that day is not scored. It is listed on that tab with its last real call before "
     "the move and its first one after it, so the team leader can ask the caller why.",

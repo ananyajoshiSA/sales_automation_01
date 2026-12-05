@@ -177,16 +177,18 @@ def trend_lines(caller: str, history: dict[str, list[dict]], this: dict) -> list
 # ------------------------------------------------------------------ PDFs
 
 
-def _li_call(c: dict, nac: set[str] = frozenset()) -> str:
+def _li_call(c: dict, nac: set[str] = frozenset(), extra: str = "") -> str:
     mark = " · NOT A CONVERSATION (voicemail/IVR/one-sided)" if reading.label(c) in nac else (
         " · transcript" if c.get("transcript") else " · no transcript")
+    mark += extra
     return f"<li>{e(reading.ist(c['start_utc'], '%d-%m %H:%M'))} IST · {mmss(c.get('duration') or 0)} · {e(c.get('caller') or 'no caller logged')}{mark}</li>"
 
 
 def lead_pdf_html(r: dict, history: dict, fresh: str) -> str:
     sh, res, p, ent = r["sheet"], r["result"], r["result"]["pdf"], r["entry"]
     nac = set(res.get("not_a_conversation") or [])
-    calls = "".join(_li_call(c, nac) for c in ent["calls"])
+    calls = "".join(_li_call(c, nac) for c in ent["calls"] if reading.shown(c)) + "".join(
+        _li_call(c, extra=" · other counsellor, context only") for c in ent.get("other_calls") or [] if reading.shown(c))
     bg = "".join(_li_call(c) for c in ent.get("background") or [])
     nr = ent.get("not_read") or {}
     flag = "" if res["compliance_flags"] == "NONE" else f"<div class=flag>COMPLIANCE FLAG — {e(res['compliance_flags'])}</div>"
@@ -249,7 +251,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
     box = review_box(late, hold.groups(held, keys), "lead")
     head = "<tr><th>Lead</th><th>Caller</th><th>Moved</th><th>What happened</th><th>What to do</th></tr>"
     return f"""<!doctype html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
-<h1>Follow-up Call Audit — {ddmmyyyy(day)}</h1><div class=mut>All teams · leads moved to "{STAGE}" that day · their follow-up calls up to the move read together (from Discovery Call Done or their previous move into the stage, at most 30 days back) · data read {e(fresh)} IST</div>
+<h1>Follow-up Call Audit — {ddmmyyyy(day)}</h1><div class=mut>All teams · leads moved to "{STAGE}" that day · the follow-up calls of the counsellor who moved them, read together up to the move (from Discovery Call Done or their previous move into the stage, at most 30 days back) · data read {e(fresh)} IST</div>
 {box}<div class=hl><b>For team leaders:</b> {f"{len(crit)} lead{'s' if len(crit) != 1 else ''} heard a prohibited claim; coach those callers today ({e(', '.join(sorted({callers(r['entry']) for r in crit})))})." if crit else "No prohibited claims heard."}
 {f"{len(final)} lead{'s were' if len(final) != 1 else ' was'} moved to closure without a follow-up conversation ({e(', '.join(f'{c} {k}' for c, k in by_mover.most_common()))}): ask the caller why." if final else ""}
 {f"{len(review)} more moved without a conversation are under review (listed separately): don't act on them yet." if review else ""}
@@ -436,8 +438,12 @@ HOW = [
     f"Leads: every lead whose LeadSquared stage changed to \"{STAGE}\" on the day (IST), all teams, found from the stage history "
     f"of every lead now in that stage and edited since the day (and of leads in a later stage called that day or the day before). "
     "LeadSquared was only read, never written to.",
-    f"Calls scored: every answered call of 30+ seconds from the start of the window up to the moment of the move (a call in progress "
-    f"at that moment counts), read together as one conversation, one row per lead. Calls after the move are never read. The window "
+    f"Calls scored: the answered calls of 30+ seconds from the start of the window up to the moment of the move (a call in progress "
+    f"at that moment counts) by the counsellor who moved the lead, read together as one conversation, one row per lead, so what "
+    f"they said in any of those calls counts. That counsellor is the one LeadSquared names on the move when they had a real "
+    f"conversation with the lead in the window; otherwise (the move is often recorded as \"System\" or as a team leader's batch "
+    f"move) the caller of the last real conversation before the move. Another counsellor's calls in the window are context, never "
+    f"scored. Answered calls under 2 minutes with no transcript are left out (nothing to read). Calls after the move are never read. The window "
     f"starts at the latest of: the last move to Discovery Call Done that had an answered call in the 2 hours before it (a stage set "
     f"without a conversation, such as the bulk update of 13 Oct 2026, does not count); the lead's previous move into {STAGE}; and "
     f"30 days before the move (never further back).",

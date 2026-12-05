@@ -10,8 +10,13 @@ last such move on D (a call in progress at that moment counts; later calls are n
   came back is judged on the calls since it last came in;
 - 30 days before the window end (never further back).
 
-Scored calls: every answered call of 30+ s in the window, read together. The lead is scored only if one of them is a
-real conversation (answered, 120+ s, the shared definition); otherwise it is listed as "moved without a conversation".
+Scored calls: the answered calls of 30+ s in the window by the counsellor who tagged the lead, read together as one
+conversation. The tagger is the person LeadSquared names on the move or, when it says "System", whoever submitted the
+dynamic form that triggered it (the CreatedByName of the form's "Initial Enquiry Conversation" record). The tagger's
+calls are scored when they had a real conversation with the lead in the window; otherwise (a team leader's batch move,
+or no form record) the caller of the last real conversation before the move. Another counsellor's calls in the window are context, never scored. The lead
+is scored only if a call in the window is a real conversation (answered, 120+ s, the shared definition); otherwise it
+is listed as "moved without a conversation".
 Background (read, never scored): the calls on the day of that Discovery Call Done move, up to the move.
 
 LeadSquared has no company-wide stage-change list, so the day's leads are found from the stage history of leads now
@@ -99,28 +104,33 @@ def pick(lead: dict, history: list[dict], calls: list[dict], day: str) -> dict |
         start, reason = floor, "30_days"
     mine = sorted((c for c in once(calls) if _start(c)), key=lambda c: c["start_utc"])
     inside = [c for c in mine if start <= _start(c) < end]
-    scored = [c for c in inside if answered(c)]
+    window = [c for c in inside if answered(c)]
+    who = dfind.primary_caller(dfind.tagged_by(history, end, STAGE), window, real)
+    scored, others = dfind.by_counsellor(window, who)
     background = []
     if dcd:
         d0 = datetime.strptime(dcd.astimezone(IST).strftime("%Y-%m-%d"), "%Y-%m-%d").replace(tzinfo=IST)
-        background = [c for c in mine if d0 <= _start(c) < dcd and answered(c) and c not in scored]
+        background = [c for c in mine if d0 <= _start(c) < dcd and answered(c) and c not in window]
     note = []
     if any_dcd and any_dcd != dcd:
         note.append(f"Discovery Call Done on {any_dcd.astimezone(IST).strftime('%d-%m-%Y %H:%M')} IST had no answered call in the "
                     f"{DCD_CALL_HOURS} hours before it, so it was not used as the start")
     if len(moves) > 1:
         note.append(f"Moved to {STAGE} {len(moves)} times that day; the last move ends the window")
+    if others:
+        names = ", ".join(dict.fromkeys(c.get("caller") for c in others))
+        note.append(f"Calls by another counsellor ({names}) are context only; {who}'s calls are scored")
     entry = {"lead": lead, "calls_day": day, "moved_utc": end.strftime(FMT), "window_start_utc": start.strftime(FMT),
              "start_reason": reason, "dcd_utc": dcd.strftime(FMT) if dcd else None,
              "prev_follow_up_utc": prev_fu.strftime(FMT) if prev_fu else None,
-             "calls": scored, "background": background,
+             "calls": scored, "background": background, "other_calls": others, "primary_caller": who,
              "not_read": {"unanswered": sum(c.get("status") != "Answered" for c in inside),
                           "short": sum(c.get("status") == "Answered" and not answered(c) for c in inside)},
              "note": ". ".join(note)}
-    if not any(real(c) for c in scored):
+    if not any(real(c) for c in window):
         before = [c for c in mine if _start(c) < end and real(c)]
         after = [c for c in mine if _start(c) >= end and real(c)]
-        hint = next((c.get("caller") for c in (scored[::-1] + before[-1:] + after[:1]) if c.get("caller")), None)
+        hint = next((c.get("caller") for c in (window[::-1] + before[-1:] + after[:1]) if c.get("caller")), None)
         entry.update(moved_without_call=True, last_call_before=_brief(before[-1] if before else None),
                      first_call_after=_brief(after[0] if after else None), caller_hint=hint)
     return entry
@@ -185,6 +195,7 @@ def find(day: str, out_dir: str, client: LeadSquaredClient | None = None) -> lis
           "stage history", file=sys.stderr, flush=True)
     hist = dfind.fetch_histories(c, ids, f"{out_dir}/histories.json")
     moved = [lid for lid in ids if moves_on(hist.get(lid) or [], day)]
+    hist = dfind.fetch_forms(c, {lid: moves_on(hist[lid], day)[-1] for lid in moved}, hist, f"{out_dir}/forms.json", STAGE)
     print(f"{len(moved)} moved to {STAGE} on {day}: reading their calls", file=sys.stderr, flush=True)
     per_lead = fetch_lead_calls(c, moved, f"{out_dir}/lead_calls.json")
     entries = [e for lid in moved if (e := pick(cands[lid], hist[lid], per_lead.get(lid) or [], day))]
@@ -209,6 +220,9 @@ def find_numbers(numbers: list[str], out_dir: str, client: LeadSquaredClient | N
             missing.append({"number": ph, "why": f"never moved to {STAGE}"})
             continue
         day = moves[-1].astimezone(IST).strftime("%Y-%m-%d")
+        if not dfind.mover(h, moves[-1], STAGE):
+            h = h + ((c.get_lead_activities(lead["ProspectID"], activity_event=dfind.FORM_EVENT, row_count=50) or {})
+                     .get("ProspectActivities") or [])
         e = pick(lead, h, lead_calls(c, lead["ProspectID"]), day)
         entries.append(e)
     json.dump(entries, open(f"{out_dir}/leads.json", "w"), indent=1)

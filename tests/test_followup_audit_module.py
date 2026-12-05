@@ -64,7 +64,7 @@ def test_one_call_stored_as_two_activities_is_read_once():
              call("2026-11-12 05:00:00", user_id="u2", caller="Caller Two")]     # same time, another caller: two calls
     e = find.pick(LEAD, hist, calls, DAY)
     assert [c["activity_id"] for c in e["background"]] == ["a-twin"]           # the copy with the recording is kept
-    assert len(e["calls"]) == 2
+    assert len(e["calls"]) == 1 and len(e["other_calls"]) == 1                  # both kept; the second caller's is context
 
 
 def test_no_real_conversation_in_the_window_means_moved_without_a_conversation(tmp_path):
@@ -233,3 +233,82 @@ def test_under_review_and_late_days_are_marked_and_the_email_gets_a_note(tmp_pat
     assert [r["What to do"] for r in rows if r["Review status"] != "Final"] == [hold.DONT_ACT]
     doc = pages[out["summary_pdf"]]
     assert "class=rev" in doc and "UNDER REVIEW (don&#39;t act yet)" in doc and "1 more moved without a conversation" in doc
+
+
+def tag(created_utc: str, current: str, by: str) -> dict:
+    return {"CreatedOn": created_utc, "Data": [{"Key": "CurrentStage", "Value": current}, {"Key": "CreatedBy", "Value": by}]}
+
+
+def test_only_the_tagging_counsellors_calls_are_scored_and_another_counsellors_are_context():
+    hist = [stage("2026-11-10 05:00:00", DCD), tag("2026-11-13 06:38:00", FU, "Riya Sen")]      # Riya tagged at 12:08 IST
+    calls = [call("2026-11-10 04:30:00", caller="Avani", transcript="discovery"),
+             call("2026-11-12 05:00:00", secs=400, caller="Karan Mehta", transcript="Karan pitched the course."),
+             call("2026-11-13 04:00:00", secs=700, caller="Riya Sen", transcript="The fee is 60,000."),
+             call("2026-11-13 06:00:00", secs=300, caller="Riya Sen", transcript="Sending the EMI link now.")]
+    e = find.pick(LEAD, hist, calls, DAY)
+    assert e["primary_caller"] == "Riya Sen" and [c["duration"] for c in e["calls"]] == [700, 300]
+    assert [c["caller"] for c in e["other_calls"]] == ["Karan Mehta"] and "Karan Mehta" in e["note"]
+    text = reading.lead_text(e)
+    assert text.index("CONTEXT, NOT SCORED") < text.index("Karan pitched") < text.index("SCORED CALLS") < text.index("60,000") < text.index("EMI link")
+    ci = reading.pack_item(e)["custom_instructions"]
+    assert "by the counsellor who moved it" in ci and "counts as said" in ci and "The calls under CONTEXT are by another counsellor" in ci
+    assert report.callers(e) == "Riya Sen"
+    pdf = report._li_call(e["other_calls"][0], extra=" · other counsellor, context only")
+    assert "other counsellor, context only" in pdf
+    # LeadSquared records "System" (or a team leader who never spoke to the lead): the last real conversation decides.
+    for by in ("System", "Team Leader"):
+        e = find.pick(LEAD, [stage("2026-11-10 05:00:00", DCD), tag("2026-11-13 06:38:00", FU, by)], calls, DAY)
+        assert e["primary_caller"] == "Riya Sen" and [c["caller"] for c in e["other_calls"]] == ["Karan Mehta"]
+    # The tagger had a real conversation but someone else spoke last: the tagger is still the primary.
+    e = find.pick(LEAD, [stage("2026-11-10 05:00:00", DCD), tag("2026-11-13 06:38:00", FU, "Karan Mehta")], calls, DAY)
+    assert e["primary_caller"] == "Karan Mehta" and [c["caller"] for c in e["other_calls"]] == ["Riya Sen", "Riya Sen"]
+
+
+def form(created_utc: str, by: str) -> dict:
+    """The "Initial Enquiry Conversation" record the dynamic form writes, seconds before its automation moves the stage."""
+    return {"EventCode": 103, "CreatedOn": created_utc, "Data": [{"Key": "CreatedByName", "Value": by}]}
+
+
+def test_a_system_move_is_credited_to_whoever_submitted_the_dynamic_form():
+    calls = [call("2026-11-12 05:00:00", secs=400, caller="Karan Mehta", transcript="Karan pitched the course."),
+             call("2026-11-13 04:00:00", secs=700, caller="Riya Sen", transcript="The fee is 60,000.")]
+    moved = [stage("2026-11-10 05:00:00", DCD), tag("2026-11-13 06:38:00", FU, "System")]
+    # Karan submitted the form 8 s before the move: Karan is the tagger, although Riya spoke last.
+    e = find.pick(LEAD, moved + [form("2026-11-13 06:37:52", "Karan Mehta")], calls, DAY)
+    assert e["primary_caller"] == "Karan Mehta" and [c["caller"] for c in e["other_calls"]] == ["Riya Sen"]
+    # A form record from another time (an earlier form) says nothing about this move: the last real caller decides.
+    e = find.pick(LEAD, moved + [form("2026-11-13 05:00:00", "Karan Mehta")], calls, DAY)
+    assert e["primary_caller"] == "Riya Sen"
+    # A person named on the move wins over any form record.
+    named = [stage("2026-11-10 05:00:00", DCD), tag("2026-11-13 06:38:00", FU, "Riya Sen")]
+    assert find.pick(LEAD, named + [form("2026-11-13 06:37:52", "Karan Mehta")], calls, DAY)["primary_caller"] == "Riya Sen"
+
+
+def test_form_records_are_read_only_for_system_moves(monkeypatch, tmp_path):
+    from analytics.discovery_audit_module import find as dfind
+    asked = []
+
+    def fake(c, ids, path, workers=2, event=dfind.STAGE_CHANGE):
+        asked.append((list(ids), event))
+        return {lid: [form("2026-11-13 06:37:52", "Karan Mehta")] for lid in ids}
+
+    monkeypatch.setattr(dfind, "fetch_histories", fake)
+    t = find.utc("2026-11-13 06:38:00")
+    hist = {"sys": [tag("2026-11-13 06:38:00", FU, "System")], "named": [tag("2026-11-13 06:38:00", FU, "Riya Sen")]}
+    out = dfind.fetch_forms(None, {"sys": t, "named": t}, hist, str(tmp_path / "forms.json"), FU)
+    assert asked == [(["sys"], dfind.FORM_EVENT)]
+    assert dfind.tagged_by(out["sys"], t, FU) == "Karan Mehta" and dfind.tagged_by(out["named"], t, FU) == "Riya Sen"
+
+
+def test_short_calls_with_no_transcript_are_left_out_of_the_text_and_the_pdf():
+    hist = [stage("2026-11-10 05:00:00", DCD), stage("2026-11-13 06:38:00", FU)]
+    calls = [call("2026-11-10 04:30:00", transcript="discovery"),
+             call("2026-11-13 04:00:00", secs=700, transcript="The fee is 60,000, EMI available."),
+             call("2026-11-13 05:00:00", secs=55, transcript=None),             # short, nothing to read: left out
+             call("2026-11-13 05:30:00", secs=400, transcript=None)]            # 2+ min with no transcript: still listed
+    e = find.pick(LEAD, hist, calls, DAY)
+    text = reading.lead_text(e)
+    assert "=== CALL 13-11 10:30 IST" not in text and "=== CALL 13-11 11:00 IST" in text
+    assert "1 answered call under 2 minutes with no transcript not shown" in text
+    assert reading.pack_item(e)["scored_call_labels"] == ["13-11 09:30", "13-11 11:00"]
+    assert "These are 2 follow-up calls" in reading.pack_item(e)["custom_instructions"]
