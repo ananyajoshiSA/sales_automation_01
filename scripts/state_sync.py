@@ -33,11 +33,14 @@ Exit status: 0 done; 2 no finished save for this team (stop the run and say so);
     python3 scripts/state_sync.py save TEAM PATH [PATH ...] [--label TEXT]   # send new/changed files to Drive
     python3 scripts/state_sync.py load TEAM [--version V | --as-of DATE] [--into DIR] [--only PATH] [--replace]
     python3 scripts/state_sync.py list TEAM [--limit N]                      # the team's saves; changes nothing
+    python3 scripts/state_sync.py trim TEAM PATH [PATH ...] [--keep-days 18] [--keep PATTERN ...] [--dry-run]
+                                                                             # delete old daily files Drive already holds
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import gzip
 import hashlib
 import io
@@ -278,6 +281,69 @@ def save(team: str, paths: list[str], label: str = "", session: requests.Session
             "after": (last or {}).get("version", "")}
 
 
+# ------------------------------------------------------------------ trim
+
+# A daily file carries a date in its name or folder: 20261203, 2026-12-03, 03122026 or a bare 1203 (month, day).
+DATED = re.compile(r"(?<![0-9])(?:20[2-3][0-9][-_]?[01][0-9][-_]?[0-3][0-9]|[0-3][0-9][01][0-9]20[2-3][0-9]|[01][0-9][0-3][0-9])(?![0-9])")
+# Code, prompts and notes are never trimmed, however old: a run needs them every day.
+NEVER_TRIM = re.compile(r"\.(py|sh|js|ts|gs|ipynb|md|txt|xml|toml|cfg|ini|ya?ml)$", re.I)
+KEEP_DAYS = 18  # a 15-day plan window plus 3 days of late LeadSquared edits
+
+
+def trim(team: str, paths: list[str], keep_days: int = KEEP_DAYS, keep: tuple[str, ...] = (), dry_run: bool = False,
+         session: requests.Session | None = None, now: float | None = None) -> dict:
+    """Deletes old daily files from this machine, only those the team's newest finished save holds unchanged.
+
+    A file goes only if all of these hold: its name or folder carries a date, it was last changed more than
+    keep_days ago, it is not code or notes, it matches no --keep pattern, and the newest finished save lists it
+    with the same size and bytes. Everything else stays. Drive keeps every save, so a trimmed file can always be
+    loaded back with --as-of. The next save leaves trimmed files out of the latest set, so a restore after a wipe
+    brings back only what the chat still had."""
+    if keep_days < 1:
+        raise SyncError("--keep-days must be 1 or more")
+    session = session or requests.Session()
+    paths = list(dict.fromkeys(os.path.abspath(p) for p in paths))
+    for p in paths:
+        if not os.path.isdir(p):
+            raise SyncError(f"{p} is not a folder")
+    url, token = settings()
+    manifest, index = _previous(url, token, team, session)
+    if manifest is None:
+        raise NoSave(f"no finished save for {team} in Drive; nothing was trimmed")
+    if index is None:
+        raise SyncError(f"the newest save for {team} is an old-style bundle; save once more, then trim")
+    held = index["files"]
+    cutoff = (time.time() if now is None else now) - keep_days * 86400
+    gone, not_in_drive, size, kept = [], [], 0, 0
+    for full in _members(paths):
+        top = next(p for p in paths if _under(full, p))
+        rel_path = os.path.relpath(full, top)
+        st = os.stat(full)
+        if (st.st_mtime >= cutoff or not DATED.search(rel_path) or NEVER_TRIM.search(full)
+                or any(fnmatch.fnmatch(full, k) or fnmatch.fnmatch(rel_path, k) for k in keep)):
+            kept += 1
+            continue
+        was = held.get(full)
+        same = was and was[0] == st.st_size and (was[1] == st.st_mtime_ns or was[2] == _sha(full))
+        if not same:
+            not_in_drive.append(full)
+            kept += 1
+            continue
+        gone.append(full)
+        size += st.st_size
+    if not dry_run:
+        for full in gone:
+            os.remove(full)
+        # folders the trim left empty go too, never a saved folder itself or one that was empty before
+        for folder in sorted({os.path.dirname(f) for f in gone}, key=len, reverse=True):
+            top = next(p for p in paths if _under(folder, p))
+            while folder != top and os.path.isdir(folder) and not os.listdir(folder):
+                os.rmdir(folder)
+                folder = os.path.dirname(folder)
+    return {"save": manifest["version"], "saved_at": manifest.get("saved_at", ""), "deleted": len(gone), "size": size,
+            "kept": kept, "not_in_drive": not_in_drive, "examples": gone[:10], "dry_run": dry_run}
+
+
 def _remember(team: str, paths: list[str]) -> None:
     """Notes on this machine which folders the team's save holds, so a later load can tell nothing was wiped."""
     os.makedirs(MARKERS, exist_ok=True)
@@ -508,6 +574,12 @@ def main(argv: list[str]) -> int:
     li = sub.add_parser("list", help="the team's saves, newest first")
     li.add_argument("team")
     li.add_argument("--limit", type=int, default=30)
+    tr = sub.add_parser("trim", help="delete dated files older than --keep-days that the newest finished save holds unchanged")
+    tr.add_argument("team")
+    tr.add_argument("paths", nargs="+")
+    tr.add_argument("--keep-days", type=int, default=KEEP_DAYS)
+    tr.add_argument("--keep", action="append", default=[], help="never trim paths matching this pattern, e.g. '*/review/*'")
+    tr.add_argument("--dry-run", action="store_true", help="only list what would go; delete nothing")
     a = ap.parse_args(argv)
     if not TEAM.match(a.team):
         print("team must use only lower-case letters, digits and _, e.g. deepanshi", file=sys.stderr)
@@ -528,6 +600,16 @@ def main(argv: list[str]) -> int:
                       f"{r['saves_read']} save(s), {r['seconds']} s, into {', '.join(r['paths'])}")
             if r["kept_as_is"]:
                 print(f"{a.team}: already here, left as is (no wipe): {', '.join(r['kept_as_is'])}")
+        elif a.cmd == "trim":
+            r = trim(a.team, a.paths, a.keep_days, tuple(a.keep), a.dry_run)
+            verb = "would delete" if r["dry_run"] else "deleted"
+            print(f"trim {a.team}: {verb} {r['deleted']:,} files ({mb(r['size'])}), all held by save {r['save']} from {r['saved_at']}; "
+                  f"kept {r['kept']:,} files")
+            if r["not_in_drive"]:
+                print(f"kept {len(r['not_in_drive']):,} old files that save does not hold unchanged, e.g. {r['not_in_drive'][0]}; "
+                      f"they can go after the next save")
+            if r["dry_run"]:
+                print("\n".join(r["examples"]))
         else:
             rows, total = saves(a.team, a.limit)
             print("\n".join(f"{x['saved_at']}  {x['version']}  {mb(x['size'])}  {x.get('files', 0):,} files"
