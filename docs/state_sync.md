@@ -59,6 +59,8 @@ git -C $R show origin/main:scripts/state_sync.py | python3 - list deepanshi
 # an older day, or one file, into a spare folder (nothing in the working folders is touched)
 git -C $R show origin/main:scripts/state_sync.py | python3 - load deepanshi --as-of 2026-12-05 --into /tmp/old_day
 git -C $R show origin/main:scripts/state_sync.py | python3 - load deepanshi --as-of 2026-12-05 --only $R/data/x.json --into /tmp/old_file
+# keep the machine's disk small: delete old daily files Drive already holds (--dry-run first to see the list)
+git -C $R show origin/main:scripts/state_sync.py | python3 - trim deepanshi $S $R/data $R/exports --keep '*/review/*' --dry-run
 ```
 
 Team names are lower case with `_`: `deepanshi`, `sana`, `darshan`, `inayat`, `women_ai`.
@@ -69,11 +71,31 @@ Team names are lower case with `_`: `deepanshi`, `sana`, `darshan`, `inayat`, `w
 | 2 | `STOP:` no finished save for this team | stop and tell the person; never build from nothing |
 | 1 | `FAILED:` with the reason (mailer down, saves off, a damaged part, a folder already has files) | stop and tell the person |
 
-**Nothing is ever deleted or overwritten.** Saving only reads the folders. Loading brings back only saved folders
+**Save and load never delete or overwrite anything** (only `trim` deletes, below). Saving only reads the folders. Loading brings back only saved folders
 that are missing or empty (a wipe); a folder that is still here with its files is left exactly as it is, and when the
 machine wasn't wiped at all the load downloads nothing. So the same load command is safe at the start of every run.
 `--replace` also writes saved files over files of the same name (other files stay); `--into DIR` is for a test load
 into an empty spare folder. `--version`, `--as-of` and `--only` load only with `--into`.
+
+## Trim: keep the machine's disk from filling (added 7 Dec 2026)
+
+A cloud machine has a fixed disk allowance (about 39 GB). A chat that keeps every daily file fills it: Inayat's chat
+reached 30 GB of data and stopped on 3 Dec 2026. Drive already keeps every file forever, so old daily files don't
+need to stay on the machine. `trim` deletes a file only when **all** of these are true:
+
+- its name or folder carries a date (`20261203`, `2026-12-03`, `03122026` or a bare `1203`), so settings and other
+  undated files always stay;
+- it was last changed more than `--keep-days` ago (default 18: a 15-day plan window plus 3 days of late
+  LeadSquared edits);
+- it is not code, a prompt or notes (`.py`, `.sh`, `.md`, `.txt`, `.xml`, `.yaml` and similar);
+- it matches no `--keep` pattern (give one for anything the run reads from every past day, such as past lead
+  readings: `--keep '*/review/*'`);
+- the team's newest finished save holds it with the same size and bytes. A file changed or made since that save
+  stays until the next save.
+
+Folders the trim empties go too. The next save leaves trimmed files out of the latest set, so a restore after a wipe
+brings back only what the chat still had; any trimmed file comes back with `load --as-of DAY --into DIR`.
+If there is no finished save, it stops with exit 2 and deletes nothing. Daily order: load, trim, the run, save.
 
 ## Setup (once)
 
