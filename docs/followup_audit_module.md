@@ -93,6 +93,11 @@ admission gate. Avoid the Elite job times (07:15, 13:45, 16:45, 21:20 IST) and r
   no caller is "Unverified".
 - Scores are computed by code from the reader's five subscores, as in the discovery audit: H from 6.5 (the prompt's
   relaxed rule), a strict column and the PDF's score out of 10 from 7.0.
+- IIT pitch (`iit_pitch`, code in `analytics/discovery_audit_module/iit.py`): the counsellor must say "iHUB IIT
+  Roorkee" every time. The reader lists each mention without iHUB (exact words, checked like every quote; the call;
+  what to say instead), and IIT Compliance must agree (one such mention = Non-Compliant). The lead PDF shows it under
+  the compliance flag; never mentioned = "IIT COURSE NOT PITCHED" in bold red. The summary PDF and workbook carry an
+  IIT pitch column, and the team leaders' line names who did not pitch it or pitched it wrongly.
 - Every quote must match the transcripts word for word (`check`); every compliance decision gets a second reading,
   which ignores the background section.
 - Discovery audit column: that audit's H/M/L for the lead (latest on or before the move), read from `--discovery`

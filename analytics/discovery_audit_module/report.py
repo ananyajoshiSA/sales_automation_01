@@ -16,7 +16,7 @@ from datetime import datetime
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
-from analytics.discovery_audit_module import hold, reading
+from analytics.discovery_audit_module import hold, iit, reading
 from analytics.discovery_audit_module.find import MIN_CONVERSATION_SECS, is_conversation, ist_hm
 from integrations.timeutil import IST, now_ist, utc
 
@@ -163,7 +163,7 @@ table{border-collapse:collapse;width:100%} td,th{border:1px solid #e1e5ec;paddin
 .score{font-size:20px;font-weight:bold;margin:4px 0} .hl{background:#f3f5f9;border-left:3px solid #1F3A5F;padding:5px 8px;margin:6px 0}
 ul{margin:2px 0 0 16px;padding:0} li{margin:2px 0} table.list th{width:auto} .foot{color:#5b6475;font-size:8.5px;margin-top:10px}
 .rev{background:#fff4d6;border-left:4px solid #b26a00;padding:6px 8px;margin:8px 0} .rev p{margin:2px 0}
-h2.revh{background:#b26a00} tr.rev td{background:#fffaf0}"""
+h2.revh{background:#b26a00} tr.rev td{background:#fffaf0}""" + iit.CSS
 AMBER = PatternFill("solid", fgColor="FFF4D6")
 
 
@@ -205,6 +205,7 @@ def lead_pdf_html(r: dict, history: dict, fresh: str) -> str:
 <h1>CALL FEEDBACK REPORT — LawSikho / SkillArbitrage</h1>
 <div class=mut>Counsellor: {e(sh['Caller Name'])} (LeadSquared: {e(callers(ent))}) · Date: {e(sh['Call Date'])} · their calls up to the move, read together</div>
 {flag}
+{iit.html_block(res, 'these calls')}
 <h2>SECTION 1 — CALL INFORMATION</h2><table>
 <tr><th>Date of call</th><td>{e(sh['Call Date'])}</td><th>Lead name</th><td>{e(sh['Lead Name'])} <span class=mut>(LeadSquared: {e(' '.join(x for x in (ent['lead'].get('FirstName'), ent['lead'].get('LastName')) if x))})</span></td></tr>
 <tr><th>Mobile number</th><td>{e(sh['Mobile Number'])}</td><th>Talk time (before the move)</th><td>{e(sh['Duration'])}</td></tr>
@@ -241,7 +242,7 @@ def safe(s: str) -> str:
 
 # ------------------------------------------------------------------ workbook
 
-EXTRA = ["Strict Conversion Potential (H,M,L)", "Score /10 (PDF, strict)", "Compliance Flags", "Burning Problem",
+EXTRA = ["Strict Conversion Potential (H,M,L)", "Score /10 (PDF, strict)", "Compliance Flags", "IIT Pitch", "Burning Problem",
          "Subscores (interest/pain/signals/objections/commitment)", "Calls before the move", "Compliance re-check", "Note"]
 FRONT = ["#", "Lead Name (LeadSquared)", "Current Stage (LeadSquared)", "Lead Owner (LeadSquared)", "Caller in LeadSquared",
          "Moved to Discovery Call Done (IST)", "Audit Status"]
@@ -299,11 +300,11 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
     for i, r in enumerate(rows, 1):
         s, res, ent = r["result"]["subscores"], r["result"], r["entry"]
         ws.append(front(i, ent, "Audited") + [r["sheet"][c] for c in reading.SHEET_COLUMNS] + [
-            r["strict_label"], f"{r['strict']:g}/10 {r['band']}", res["compliance_flags"], res["burning_problem"],
+            r["strict_label"], f"{r['strict']:g}/10 {r['band']}", res["compliance_flags"], iit.cell(res), res["burning_problem"],
             f"{s['interest']:g}/{s['burning_problem']:g}/{s['buying_signals']:g}/{(1.5 if not s['objection_raised'] else s['objections']):g}/{s['commitment']:g}",
             len(ent["calls"]), (res.get("review") or {}).get("verdict", "not re-checked"),
             " ".join(x for x in (ent.get("note"), res.get("quality_note")) if x), review_cell(held, ent)])
-    _style(ws, [4, 18, 16, 16, 16, 16, 10, 14, 18, 11, 8, 12, 11, 40, 40, 24, 40, 36, 40, 13, 50, 45, 60, 11, 12, 30, 14, 14, 8, 11, 30, 30])
+    _style(ws, [4, 18, 16, 16, 16, 16, 10, 14, 18, 11, 8, 12, 11, 40, 40, 24, 40, 36, 40, 13, 50, 45, 60, 11, 12, 30, 45, 14, 14, 8, 11, 30, 30])
     shade_held(ws, ws.max_column)
     ws.freeze_panes = "I2"
 
@@ -408,7 +409,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
         return n if n != "Not Evident" else " ".join(x for x in (r["entry"]["lead"].get("FirstName"), r["entry"]["lead"].get("LastName")) if x) or n
 
     trs = "".join(f"{tr(r['entry'])}<td>{e(name(r))}</td><td>{e(callers(r['entry']))}</td><td><b>{pot[r['sheet']['Conversion Potential (H,M,L)']]}</b></td>"
-                  f"<td>{r['strict']:g}/10 {r['band']}</td><td>{'CRITICAL' if r['result']['compliance_flags'] != 'NONE' else '—'}</td>"
+                  f"<td>{r['strict']:g}/10 {r['band']}</td><td>{'CRITICAL' if r['result']['compliance_flags'] != 'NONE' else '—'}</td><td>{iit.short_html(r['result'])}</td>"
                   f"<td>{tag(r['entry'])}{e(r['result']['pdf']['highlight_end'])}</td></tr>" for r in rows)
     nm = lambda ent: " ".join(x for x in (ent["lead"].get("FirstName"), ent["lead"].get("LastName")) if x)
     nas = "".join(f"{tr(m[0])}<td>{e(nm(m[0]))}</td><td>{e(callers(m[0]))}</td><td>{tag(m[0])}{e(needs_check(*m)[0])}</td>"
@@ -425,12 +426,13 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
     return f"""<!doctype html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
 <h1>Discovery Call Audit — {ddmmyyyy(day)}</h1><div class=mut>All teams · leads moved to "Discovery Call Done" that day · the calls up to the move by the counsellor who moved them, read together (another counsellor's calls are context; later follow-ups left out) · data read {e(fresh)} IST</div>
 {box}<div class=hl><b>For team leaders:</b> {f"{len(crit)} lead{'s' if len(crit) != 1 else ''} heard a prohibited claim; coach those callers today ({e(', '.join(sorted({callers(r['entry']) for r in crit})))})." if crit else "No prohibited claims heard."}
+{iit.team_line(rows, lambda r: callers(r['entry']))}
 {f"{len(final)} lead{'s were' if len(final) != 1 else ' was'} moved without a call first ({e(', '.join(f'{c} {k}' for c, k in by_mover.most_common()))}): ask the caller why." if final else ""}
 {f"{len(review)} more moved without a call are under review (listed separately): don't act on them yet." if review else ""}
 {f"{len(missing)} lead{'s need' if len(missing) != 1 else ' needs'} a check (listed at the end)." if missing else ""}</div>
 <p>Leads moved: <b>{n_found}</b> · audited: <b>{len(rows)}</b> · moved without a call: <b>{len(moved)}</b>{f" (<b>{len(review)} under review</b>)" if review else ""} · need a check: <b>{len(missing)}</b></p>
-<h2>AUDITED LEADS (highest potential first)</h2><table class=list><colgroup><col style="width:13%"><col style="width:15%"><col style="width:8%"><col style="width:11%"><col style="width:10%"><col></colgroup>
-<tr><th>Lead</th><th>Caller</th><th>Sheet</th><th>Score /10</th><th>Compliance</th><th>Where it ended</th></tr>{trs}</table>
+<h2>AUDITED LEADS (highest potential first)</h2><table class=list><colgroup><col style="width:13%"><col style="width:14%"><col style="width:8%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col></colgroup>
+<tr><th>Lead</th><th>Caller</th><th>Sheet</th><th>Score /10</th><th>Compliance</th><th>IIT pitch</th><th>Where it ended</th></tr>{trs}</table>
 {f'<h2>MOVED WITHOUT A CALL</h2><table class=list>{head}{mvs}</table>' if final else ''}
 {f'<h2 class=revh>MOVED WITHOUT A CALL: UNDER REVIEW (don&#39;t act yet)</h2><table class=list>{head}{rvs}</table>' if review else ''}
 {f'<h2>NEEDS A CHECK</h2><table class=list><tr><th>Lead</th><th>Caller</th><th>What happened</th><th>What to do</th></tr>{nas}</table>' if missing else ''}
@@ -459,6 +461,9 @@ HOW = [
     "the sheet row and the PDF, with the same five subscores.",
     "Conversion Potential (the prompt's relaxed rule): no objection raised = full 1.5; H 6.5+, M 4.0-6.4, L below 4.0. Strict column: "
     "no objection but something left open = 0.75; H 7.0+. The PDF score out of 10 is the strict total (HOT 7+, WARM 4-6.9, COLD below 4).",
+    "IIT pitch: every time the counsellor names IIT Roorkee it must be \"iHUB IIT Roorkee\". The reader lists each time it was "
+    "named without iHUB (exact words, the call, what to say instead); one such mention makes the lead Non-Compliant. A lead where "
+    "IIT Roorkee was never mentioned is shown in bold red as NOT PITCHED. Results read before this check show the status only.",
     "Checks: every quoted phrase was matched word for word against the transcripts (a row that fails is redone), and every compliance "
     "decision was re-checked by a second Claude reading against the prompt's fixed bar.",
     "Needs a check: a lead whose call recording is not in Salesa yet. It is tried again on the next two mornings (the lead then appears "

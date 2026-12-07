@@ -91,7 +91,8 @@ def good_result() -> dict:
             "burning_problem": "IDENTIFIED",
             "compliance_flags": 'CRITICAL: Income projection ("you can easily earn from like six dollars to 25 dollars an hour")',
             "sheet": sheet, "pdf": {**{f: "x" for f in reading.PDF_FIELDS}, "what_went_wrong": ["a"], "improvements": ["b"]},
-            "tags": {"strengths": ["dated_next_step"], "gaps": ["income_claim"]}, "quality_note": ""}
+            "tags": {"strengths": ["dated_next_step"], "gaps": ["income_claim"]}, "quality_note": "",
+            "iit_pitch": {"status": "NOT_PITCHED", "count": 0, "mistakes": [], "summary": "IIT Roorkee was never mentioned."}}
 
 
 def test_a_complete_result_passes_and_is_marked_ok(tmp_path):
@@ -114,6 +115,51 @@ def test_checker_rejects_invented_quotes_inconsistency_and_bad_values():
     out = " ".join(reading.problems(r, TRANSCRIPT))
     for bit in ("I will pay tomorrow", "Not identified", "IIT Compliance", "commitment", "at most 3"):
         assert bit in out
+
+
+IIT_TEXT = "This is a certificate from IIT Roorkee for you. Our partner is iHUB IIT Roorkee."
+
+
+def iit_result(**kw) -> dict:
+    r = good_result()
+    r["sheet"]["IIT Compliance"] = "Non-Compliant"
+    r["iit_pitch"] = {"status": "MISTAKES", "count": 1, "summary": "Said iHUB once, but named IIT Roorkee alone once.",
+                      "mistakes": [{"call": "10:30", "said": "a certificate from IIT Roorkee", "why": "IIT Roorkee named without iHUB",
+                                    "say_instead": "a certificate from iHUB IIT Roorkee"}]}
+    r["iit_pitch"].update(kw)
+    return r
+
+
+def test_iit_pitch_mistakes_pass_when_quoted_word_for_word_and_matching_the_sheet():
+    assert reading.problems(iit_result(), TRANSCRIPT + " " + IIT_TEXT) == []
+
+
+def test_iit_pitch_checker_rejects_bad_quotes_mismatches_and_missing_details():
+    text = TRANSCRIPT + " " + IIT_TEXT
+    bad_quote = iit_result(mistakes=[{"call": "10:30", "said": "a degree from IIT Roorkee", "why": "w", "say_instead": "iHUB IIT Roorkee"}])
+    assert any("a degree from IIT Roorkee" in x for x in reading.problems(bad_quote, text))
+    no_ihub = iit_result(mistakes=[{"call": "10:30", "said": "a certificate from IIT Roorkee", "why": "w", "say_instead": "IIT Roorkee"}])
+    assert any("say_instead" in x for x in reading.problems(no_ihub, text))
+    mismatch = iit_result()
+    mismatch["sheet"]["IIT Compliance"] = "Compliant"
+    assert any("Non-Compliant" in x for x in reading.problems(mismatch, text))
+    assert any("1-5 items" in x for x in reading.problems(iit_result(mistakes=[]), text))
+    assert any("count" in x for x in reading.problems(iit_result(count=0), text))
+    r = good_result()
+    del r["iit_pitch"]
+    assert any("iit_pitch.status" in x for x in reading.problems(r, TRANSCRIPT))
+
+
+def test_iit_pitch_shows_in_red_when_not_pitched_and_lists_each_mistake():
+    from analytics.discovery_audit_module import iit
+    not_pitched = iit.html_block(good_result(), "these calls")
+    assert "IIT COURSE NOT PITCHED" in not_pitched and "class=iitno" in not_pitched and "iitno{color:#c00000;font-weight:bold" in iit.CSS
+    wrong = iit.html_block(iit_result(count=3))
+    assert "named without iHUB 3 times" in wrong and "a certificate from iHUB IIT Roorkee" in wrong and "2 more like these" in wrong
+    assert "NOT PITCHED" in iit.short_html(good_result()) and iit.cell(iit_result()).startswith("WRONG (1x")
+    old = {**good_result(), "sheet": {**good_result()["sheet"], "IIT Compliance": "Non-Compliant"}}
+    del old["iit_pitch"]   # read before the IIT pitch check: status from the sheet, no details
+    assert iit.of(old)["status"] == "MISTAKES" and "details not recorded" in iit.html_block(old)
 
 
 def test_flag_quote_must_be_in_double_quotes():

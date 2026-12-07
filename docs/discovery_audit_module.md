@@ -74,6 +74,11 @@ to read; listing them made the PDF call things missing that the call with a tran
   caller is "Unverified".
 - Scores are computed by code from the reader's five subscores: the sheet's H/M/L uses the prompt's relaxed rule;
   a strict column and the PDF's score out of 10 use the strict objections rule (H/HOT from 7.0).
+- IIT pitch (`iit_pitch`, code in `analytics/discovery_audit_module/iit.py`): the counsellor must say "iHUB IIT
+  Roorkee" every time. The reader lists each mention without iHUB (exact words, checked like every quote; the call;
+  what to say instead), and IIT Compliance must agree (one such mention = Non-Compliant). The lead PDF shows it under
+  the compliance flag; never mentioned = "IIT COURSE NOT PITCHED" in bold red. The summary PDF and workbook carry an
+  IIT pitch column, and the team leaders' line names who did not pitch it or pitched it wrongly.
 - Every quote must match the transcripts word for word (`check`); every compliance decision gets a second reading.
 - Statuses: ANALYZED, PENDING_ANALYSIS, ANALYSIS_FAILED, TRANSCRIPT_NOT_FOUND (carried into the next two runs, then marked final: 3 tries in all),
   MOVED_WITHOUT_CALL. Every lead appears in the workbook: the audit tab, "Moved without a call", or "Needs a Check"
