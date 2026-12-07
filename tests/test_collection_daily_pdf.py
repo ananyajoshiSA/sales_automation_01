@@ -194,3 +194,13 @@ def test_pdf_pages_counts_page_objects_not_the_page_tree(tmp_path):
     p = tmp_path / "x.pdf"
     p.write_bytes(b"<< /Type /Pages /Count 3 >> << /Type /Page >> << /Type/Page >> << /Type /Page /Parent 1 0 R >>")
     assert pdf_pages(str(p)) == 3
+
+
+def test_money_received_is_a_dash_without_an_earlier_download():
+    # 7 Dec 2026: a run on a fresh machine had no earlier pool-sheet download to compare with
+    from analytics.collection_daily.management import Management
+    m = object.__new__(Management)
+    m.has_prev = False
+    assert m.cash_cell(0) == m.cash_cell(5e5) == m.cash_cell(0, new=True) == "—"
+    m.has_prev = True
+    assert m.cash_cell(0, new=True) == "new" and "0.00" in m.cash_cell(0)

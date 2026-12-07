@@ -810,13 +810,14 @@ def build(run_dir: str, day: date, prev_plan: str, out_dir: str, transcripts_not
     leads = [l for l in facts.collect(run_dir, cut) if not side or l["side"] == side]  # one team's run grades that team only
     judged = judged_on(os.path.join(run_dir, "judgements.json"), cut.astimezone(IST).date())
     rows = morning.plan(leads, judged, day, cut)
-    prev = json.load(open(prev_plan))
+    # no earlier list (a day with no report, or a run on a fresh machine): "-" or a missing file
+    prev = json.load(open(prev_plan)) if prev_plan not in ("", "-") and os.path.exists(prev_plan) else {"day": "", "leads": {}, "cut": None}
     pool = os.path.join(run_dir, "bootcamp_pool.xlsx")
     month = facts.collection_month(run_dir) or day.replace(day=1)  # November's bootcamps are still collected on 1 Dec
     from analytics.collection_daily.management import month_mis  # management builds on this module
     as_of, mis, _, switched = month_mis(pool, month, [s for s in TEAM_ADS if not side or s == side])
     notes = {"transcripts": transcripts_note, "pool_read": datetime.fromtimestamp(os.path.getmtime(pool), IST).strftime("%d %b %H:%M"),
-             "prev_cut": datetime.fromisoformat(prev["cut"]).astimezone(IST).strftime("%a %d %b %H:%M IST")}
+             "prev_cut": datetime.fromisoformat(prev["cut"]).astimezone(IST).strftime("%a %d %b %H:%M IST") if prev.get("cut") else ""}
     feedback = load_feedback(run_dir)
     os.makedirs(out_dir, exist_ok=True)
     paths = []

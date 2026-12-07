@@ -198,7 +198,12 @@ class Management:
         self.from_sheet = side in switched  # the MIS tab is behind: counted from the Mastersheet
         self.raw_mis = [r for r in raw if r["side"].lower() in side.lower()]
         self.before = (month - timedelta(days=1)).replace(day=1)  # the month whose open leads are listed at the bottom
+        have = lambda f: bool(f) and f != "-" and os.path.exists(f)
+        # no earlier download (a run on a fresh machine, 7 Dec 2026): money received since then is not shown, not guessed
+        self.has_prev = have(prev_pool)
         try:
+            if not have(week_ago_pool):
+                raise ValueError("no week-ago download")
             _, self.week_as_of, week = load_mis(week_ago_pool, f"{month:%B %Y}")
         except ValueError:  # a week ago the sheet had no tab for this month yet (December's first week)
             week = []
@@ -211,19 +216,21 @@ class Management:
         self.sheet_before = sheet_rows(pool, f"{self.before:%B %Y}", side)  # still collected: money received counts both
         # every month of the earlier sheet: on 24 Nov ~38 November rows carried a mistyped year (2028-11 … 2098-11), fixed
         # a day later; matched on this month only, they read as new leads and their money was left out
-        prev = sheet_rows(prev_pool, None, side)
+        prev = sheet_rows(prev_pool, None, side) if self.has_prev else []
         self.moves = cash_moves(self.sheet + self.sheet_before, prev)
         self.in_prev = {(r["phone"], r["bootcamp_raw"]) for r in prev}
         read = lambda f: datetime.fromtimestamp(os.path.getmtime(f), IST)
-        self.pool_read, self.prev_read = read(pool), read(prev_pool)
-        self.window = (f"yesterday {self.prev_read:%H:%M}" if self.prev_read.date() == day - timedelta(days=1)
-                       else f"{self.prev_read:%a %d %b %H:%M}")
+        self.pool_read, self.prev_read = read(pool), read(prev_pool) if self.has_prev else None
+        self.window = ("the last report" if not self.has_prev else f"yesterday {self.prev_read:%H:%M}"
+                       if self.prev_read.date() == day - timedelta(days=1) else f"{self.prev_read:%a %d %b %H:%M}")
         # sheet problems are shown at the top of the report, not worked around quietly
         # sheet problems are shown at the top of the report, not worked around quietly: a mistyped year is an error to fix;
         # a row with no month yet is usually a new bootcamp the sheet has not filed (28 Nov bootcamps on 1 Dec)
         wrong_year = lambda rows: [r for r in rows if r["month"] and r["month"] != "unknown" and r["month"] > f"{day.year + 1}"]
         no_month = lambda rows: [r for r in rows if r["month"] == "unknown"]
-        self.data_notes = []
+        self.data_notes = [] if self.has_prev else [
+            "Money received since the last report is not shown today: the earlier pool-sheet download was lost when the reports "
+            "moved to a new machine. Every other number is from today's downloads. Money received is back from the next report."]
         if gaps := self.pool_vs_mis():
             self.data_notes.append(f"The pool sheet's MIS tab (as of {self.as_of}) is behind its Mastersheet for "
                                    + "; ".join(gaps) + " (Mastersheet against MIS). "
@@ -231,7 +238,8 @@ class Management:
                                       "Mastersheet, the way the MIS counts them." if self.from_sheet else
                                       "Lead counts and money follow the MIS, as in the team leaders' reports; the bootcamp table and money "
                                       "received follow the Mastersheet."))
-        for rows, when in ((sheet_rows(pool, None, side), self.pool_read), (prev, self.prev_read)):
+        for rows, when in ((sheet_rows(pool, None, side), self.pool_read), (prev, self.prev_read)) if self.has_prev else \
+                ((sheet_rows(pool, None, side), self.pool_read),):
             if bad := wrong_year(rows):
                 self.data_notes.append(f"The pool sheet downloaded {when:%a %d %b %H:%M} has {len(bad)} rows with a mistyped year (after "
                                        f"{day.year + 1}). They were matched to their leads by phone number and bootcamp"
@@ -279,6 +287,10 @@ class Management:
     def tl_of(self, caller: str) -> str:
         return next((l["tl"] for l in self.leads if same_person(l["caller"], caller)), "")
 
+    def cash_cell(self, v: float, flag: bool = True, new: bool = False) -> str:
+        """Money received since the earlier download, red at none; a dash when there is no earlier download."""
+        return "—" if not self.has_prev else "new" if new else red(lakh(v), v <= 0 and flag)
+
     def cash_by_caller(self) -> Counter:
         """Rupees since the previous day's sheet for every caller holding November leads in the sheet (0 included)."""
         c = Counter({r["owner"]: 0 for r in self.sheet + self.sheet_before if r["owner"]})
@@ -313,7 +325,7 @@ class Management:
         """Bootcamps fair to judge on a day's cash and on recovery: held a week or more ago and already in the previous sheet
         (a bootcamp added to the sheet today has had no chance to bring in money since the last one)."""
         week = (self.day - timedelta(days=7)).isoformat()
-        return [b for b in self.camps() if b["day"] and b["day"] <= week and 2 * b["tracked"] >= b["n"] and b["n"] >= 10]
+        return [b for b in self.camps() if b["day"] and b["day"] <= week and (2 * b["tracked"] >= b["n"] or not self.has_prev) and b["n"] >= 10]
 
     def untouched(self, ls) -> int:
         return untouched(ls, self.rows, self.day)
@@ -433,7 +445,7 @@ class Management:
         if quiet := self.quiet_day():
             out.append(f"<b>The team made only {quiet[0]} calls on collection leads on {self.yday:%A}, against about {quiet[1]} on a usual "
                        "day.</b> Find out why (a day off, a meeting or a dialer problem) and check that calling is back to normal by 11:00.")
-        if zero:
+        if zero and self.has_prev:
             if len(zero) == 1:
                 out.append(f"<b>Speak to {e(first(zero[0]))}, the one caller with {self.month:%B} money still to collect ({lakh(held[zero[0]])}) who "
                            f"has had no payment since {e(self.window)}.</b> Ask what they will collect today.")
@@ -453,7 +465,7 @@ class Management:
             out.append(f"<b>{rf} leads ({lakh(sum(sum(g['refund']) for g in due.values()))}) asked for a refund or to cancel.</b> Decide today: "
                        "keep them with instalments or a later batch, or let them go. Their names are " + ("in each team leader's section of the "
                        "team report (priority leads)." if self.side == "Mayur" else "on page 1 of each team leader's report."))
-        stuck = [b for b in self.judged() if b["cash"] <= 0 and b["open"]]
+        stuck = [b for b in self.judged() if b["cash"] <= 0 and b["open"]] if self.has_prev else []
         if stuck:
             b = stuck[0]
             top = sorted(b["holders"].items(), key=lambda h: -h[1][1])[:3]
@@ -485,19 +497,25 @@ class Management:
                  if enrolled else "None")]
         zero = sorted(o for o, v in cash.items() if v <= 0 and not self.away(o))
         stuck = [b for b in self.judged() if b["cash"] <= 0 and b["open"]]
+        if not self.has_prev:
+            good = [("Money received", "Not shown today (see the note at the top)"), good[-1]]
         low = [b for b in self.judged() if b["open"]]
         low = min(low, key=lambda b: (b["rec"] / b["n"], -b["open_rs"])) if low else None
-        bad = [("No payment received", f"{len(zero)} of {len(cash)} callers: " + ", ".join(e(first(o)) for o in zero) if zero else "Every caller had a payment"),
+        bad = [("No payment received", (f"{len(zero)} of {len(cash)} callers: " + ", ".join(e(first(o)) for o in zero) if zero else "Every caller had a payment")
+                if self.has_prev else "Not shown today"),
                ("Lowest recovery", f"{e(low['name'])}: {pct(low['rec'], low['n'])}% of leads recovered; {low['open']} leads still owe {lakh(low['open_rs'])}"
                 if low else "—"),
-               ("Bootcamps with no payment", "<br>".join(f"{e(b['name'])}: {lakh(b['open_rs'])} still to collect" for b in stuck[:3]) or "None")]
+               ("Bootcamps with no payment", ("<br>".join(f"{e(b['name'])}: {lakh(b['open_rs'])} still to collect" for b in stuck[:3]) or "None")
+                if self.has_prev else "Not shown today")]
         tb = lambda rows: ('<table>' + "".join(f'<tr><td style="width:36%"><b>{e(a)}</b></td><td>{b}</td></tr>' for a, b in rows) + "</table>")
         return ('<h2>Since yesterday morning</h2><div class="two"><div><h3 class="ok">What worked</h3>' + tb(good)
                 + '</div><div><h3 class="bad">What did not work</h3>' + tb(bad) + "</div></div>"
-                + f'<p class="muted">Money received means payments entered in the pool sheet between {self.prev_read:%a %d %b %H:%M} and '
-                  f'{self.pool_read:%a %d %b %H:%M} IST, the two morning downloads. Finance enters them, so a payment made but not yet entered '
-                  'is not counted. Booking fees of new leads are not counted. Enrolments are from '
-                  + ("the team's enrolment sheet and LeadSquared" if self.side == "Mayur" else "LeadSquared")
+                + '<p class="muted">'
+                + (f'Money received means payments entered in the pool sheet between {self.prev_read:%a %d %b %H:%M} and '
+                   f'{self.pool_read:%a %d %b %H:%M} IST, the two morning downloads. Finance enters them, so a payment made but not yet entered '
+                   'is not counted. Booking fees of new leads are not counted. ' if self.has_prev else "")
+                + 'Enrolments are from '
+                + ("the team's enrolment sheet and LeadSquared" if any("enrolled_sheet" in l for l in self.leads) else "LeadSquared")
                   + '. Bootcamps held in the last 7 days, and those with fewer than 10 leads, are left out of "lowest recovery" '
                   'and "no payment".</p>')
 
@@ -560,7 +578,7 @@ class Management:
             top = sorted(b["holders"].items(), key=lambda h: -h[1][1])[:3]
             new = 2 * b["tracked"] < b["n"]
             rows.append([f"<b>{e(b['name'])}</b>", str(b["n"]), red(f"{pct(b['rec'], b['n'])}%", pct(b["rec"], b["n"]) < 50 and b["day"] <= week),
-                         f"{b['open']} · {lakh(b['open_rs'])}", "new" if new else red(lakh(b["cash"]), b["cash"] <= 0 and b["open"] > 0),
+                         f"{b['open']} · {lakh(b['open_rs'])}", self.cash_cell(b["cash"], b["open"] > 0, new),
                          ", ".join(f"{e(first(o))} {h[0]} ({lakh(h[1])})" for o, h in top) or "—"])
         return (f"<h2>Money still to collect, by bootcamp</h2>"
                 + table([("Bootcamp", "25%"), ("Leads", "7%"), ("Recovered", "9%"), ("Still to collect (leads · ₹)", "15%"),
@@ -599,7 +617,7 @@ class Management:
                 if why:
                     got = sum(v for o, v in cash.items() if same_person(o, c))
                     rows.append([f"<b>{e(c)}</b><br><span class=muted>{e(tl)}</span>", str(s["dials"]), str(leads_dialled(self.leads, c, self.yday)),
-                                 str(s["real"]), red(lakh(got), got <= 0), "<br>".join(why)])
+                                 str(s["real"]), self.cash_cell(got), "<br>".join(why)])
         return ("<h2>Callers who need attention</h2>"
                 + (table([("Caller and team leader", "19%"), (f"Calls on {yd}", "8%"), ("Different leads called", "9%"), ("Real talks", "7%"),
                           (f"Received since {e(self.window)}", "11%"), ("Why", "46%")], rows, {1: "n", 2: "n", 3: "n", 4: "n"})
@@ -691,7 +709,7 @@ class Management:
         for b in open_camps[:self.top_camps]:
             top = sorted(b["holders"].items(), key=lambda h: -h[1][1])[:3]
             camps.append([f"<b>{e(b['name'])}</b>", f"{pct(b['rec'], b['n'])}%", f"{b['open']} · {lakh(b['open_rs'])}",
-                          red(lakh(b["cash"]), b["cash"] <= 0), ", ".join(f"{e(first(o))} {h[0]} ({lakh(h[1])})" for o, h in top) or "—"])
+                          self.cash_cell(b["cash"]), ", ".join(f"{e(first(o))} {h[0]} ({lakh(h[1])})" for o, h in top) or "—"])
         return (f"<h2>{self.before:%B} leads still open</h2>"
                 + table([("Team leader", "18%"), ("Open leads · ₹ to collect", "18%"), ("Hot", "8%"), ("Promised by today, or late", "20%"),
                          ("Asked for a refund or to cancel", "20%"), ("Paid in full, still open in LeadSquared", "16%")], rows, {i: "n" for i in range(1, 6)})
