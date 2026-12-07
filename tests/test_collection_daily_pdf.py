@@ -66,6 +66,17 @@ def test_team_leader_money_from_the_callerwise_mis():
     assert pdf.same_person("Yamini Billore", "Yamini Hitesh Billore") and not pdf.same_person("Rahul Kumar", "Rahul Sharma")
 
 
+def test_callerwise_counted_from_the_mastersheet_adds_up_per_caller():
+    from analytics.collection_daily.management import callerwise_from_sheet
+    camp = "Bootcamp | Independent Director - December 5, December 6, December 7, 2026"
+    row = lambda owner, status, got, bal: {"bootcamp_raw": camp, "owner": owner, "status": status, "received": got, "balance": bal, "price": None}
+    got = callerwise_from_sheet([row("Rahul Kumar", "Booking fees received", 0, 500), row("Rahul Kumar", "One shot", 1000, 0), row("Shweta Pal", "Drop", 0, 800)])
+    by = {r["caller"]: r for r in got}
+    assert (by["Rahul Kumar"]["all_teams"], by["Rahul Kumar"]["pending"], by["Rahul Kumar"]["pending_amount"]) == (2, 1, 500)
+    assert (by["Shweta Pal"]["dropped"], by["Shweta Pal"]["pending"]) == (1, 0)
+    assert sum(r["all_teams"] for r in pdf.tl_mis(got, {"Rahul Kumar"})) == 2
+
+
 def test_management_recovery_compares_settled_bootcamps_only():
     from analytics.collection_daily.management import recovery, settled
     rows = [{"bootcamp": "Bootcamp | Law - October 24, October 25, October 26, 2026", "caller": "Yamini Hitesh Billore",

@@ -77,6 +77,19 @@ def mis_from_sheet(rows: list[dict], side: str) -> list[dict]:
     return list(by.values())
 
 
+def callerwise_from_sheet(rows: list[dict]) -> list[dict]:
+    """Caller-wise MIS rows (one per bootcamp and caller, ``pdf.load_callerwise``'s shape) counted from the Mastersheet,
+    for a team whose MIS is behind: the TL covers then add up to the team's month figures (7 Dec 2026)."""
+    by: dict[tuple, dict] = {}
+    for r in rows:
+        k = (r["bootcamp_raw"], (r.get("owner") or "").strip())
+        b = by.setdefault(k, {"bootcamp": k[0], "caller": k[1], **{m: 0 for m in MIS_KEYS}})
+        for m, v in mis_from_sheet([r], "")[0].items():
+            if m in MIS_KEYS:
+                b[m] += v
+    return list(by.values())
+
+
 def month_mis(pool: str, month: date, sides) -> tuple[str, list[dict], list[dict], set[str]]:
     """(as-of, rows, the MIS tab's own rows, sides counted from the Mastersheet). A side whose MIS tab is behind the
     Mastersheet is counted from the Mastersheet (the user, 2 Dec 2026: the new December MIS showed 0 of 101 recovered

@@ -814,7 +814,7 @@ def build(run_dir: str, day: date, prev_plan: str, out_dir: str, transcripts_not
     prev = json.load(open(prev_plan)) if prev_plan not in ("", "-") and os.path.exists(prev_plan) else {"day": "", "leads": {}, "cut": None}
     pool = os.path.join(run_dir, "bootcamp_pool.xlsx")
     month = facts.collection_month(run_dir) or day.replace(day=1)  # November's bootcamps are still collected on 1 Dec
-    from analytics.collection_daily.management import month_mis  # management builds on this module
+    from analytics.collection_daily.management import callerwise_from_sheet, month_mis, sheet_rows  # management builds on this module
     as_of, mis, _, switched = month_mis(pool, month, [s for s in TEAM_ADS if not side or s == side])
     notes = {"transcripts": transcripts_note, "pool_read": datetime.fromtimestamp(os.path.getmtime(pool), IST).strftime("%d %b %H:%M"),
              "prev_cut": datetime.fromisoformat(prev["cut"]).astimezone(IST).strftime("%a %d %b %H:%M IST") if prev.get("cut") else ""}
@@ -828,13 +828,15 @@ def build(run_dir: str, day: date, prev_plan: str, out_dir: str, transcripts_not
         students = students_of(pool, month, s)
         # a team whose MIS tab is behind is counted from the Mastersheet (management.month_mis); the tiles say which
         as_of_s = f"{as_of} (the MIS tab is behind: counted from the Mastersheet)" if s in switched else as_of
+        # ... and so are its TLs' figures, so the TL covers add up to the team's
+        cw = callerwise_from_sheet(sheet_rows(pool, f"{month:%B %Y}", s)) if s in switched else callerwise
         if teamwise:
             path = os.path.join(out_dir, f"Bootcamp collections plan - {team.split(' (')[0]} - {day:%a %d %b %Y}.pdf")
-            write_pdf(teamwise_html(s, (leads, rows, prev, cut, day, feedback, (as_of_s, mis), students, notes), callerwise), path)
+            write_pdf(teamwise_html(s, (leads, rows, prev, cut, day, feedback, (as_of_s, mis), students, notes), cw), path)
             paths.append(path)
             continue
         for tl in (sorted({l["tl"] for l in leads if l["side"] == s}) if by_tl else [None]):
-            doc = TeamPDF(s, leads, rows, prev, cut, day, feedback, (as_of_s, mis), students, notes, tl, callerwise).html()
+            doc = TeamPDF(s, leads, rows, prev, cut, day, feedback, (as_of_s, mis), students, notes, tl, cw).html()
             name = team.split(" (")[0] + (f" - TL {tl}" if tl else "")
             # the team PDF keeps its name; per-TL PDFs (Anmol's team, from 23 Nov) are named for the TL
             path = os.path.join(out_dir, (f"Collections plan - {name}" if tl else f"Bootcamp collections plan - {name}") + f" - {day:%a %d %b %Y}.pdf")
