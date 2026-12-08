@@ -87,6 +87,11 @@ without `--since`; a grade made before the field existed shows "Not read yet".
 `--since` set to the previous read time so only leads with new activity get a timeline, grade those, `merge` under
 today's date and build again.
 
+Pass the previous run folder as `--prev` too. The dialer can sync a call to LeadSquared hours after it was made, dated
+before the previous read, so `--since` alone misses it (8 Dec 2026: 17 leads, 6 of them graded "not connected" after a
+real talk). With `--prev`, every lead with a call the previous run did not have is graded again, and so is any lead
+whose latest grade no longer fits its calls.
+
 ## The team PDF for the AD and team leaders (agreed 19 Nov 2026)
 
 One PDF per team, built after the morning lists, from the same run: the previous day's review (scorecard, what the list

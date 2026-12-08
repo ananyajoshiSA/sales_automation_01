@@ -426,3 +426,19 @@ def test_enrolment_sheet_month_tabs_are_found_by_their_columns(tmp_path):
     wb.save(tmp_path / "enrol" / "mayur_enrolments.xlsx")
     got = sorted((p["phone"], p["day"]) for p in enrolments.load(str(tmp_path)))
     assert got == [("9000000001", date(2026, 12, 1)), ("9000000002", date(2026, 11, 2))]  # September's tab is out of scope
+
+
+def test_refresh_regrades_late_synced_calls_and_grades_that_no_longer_fit(tmp_path, monkeypatch):
+    from analytics.collection_daily import __main__ as cli
+    late = {"id": "c2", **call("2026-12-07 11:09", dur=883)}
+    old_calls = {"1": [{"id": "c1", **call("2026-12-06 10:00", answered=False)}], "2": [{"id": "c3", **call("2026-12-06 10:00")}]}
+    monkeypatch.setattr(cli.facts, "read_at", lambda d: ist("2026-12-07 13:29"))
+    monkeypatch.setattr(cli.facts, "collect", lambda d, cut: [open_lead(k, calls=v) for k, v in old_calls.items()])
+    p = tmp_path / "j.json"
+    p.write_text(json.dumps({"1": {"2026-12-07": {"status": "notconnected"}}, "2": {"2026-12-07": {"status": "hot"}}}))
+    now = [open_lead("1", real=1, calls=old_calls["1"] + [late]), open_lead("2", calls=old_calls["2"])]
+    assert cli.regrade(now, str(p), ist("2026-12-08 09:10"), "prev") == {"1"}
+    # without the previous run, only the grade that contradicts the calls is caught
+    assert cli.regrade(now, str(p), ist("2026-12-08 09:10"), None) == {"1"}
+    now[1]["calls"] = old_calls["2"] + [{"id": "c4", **call("2026-12-07 09:00", answered=False)}]
+    assert cli.regrade(now, str(p), ist("2026-12-08 09:10"), "prev") == {"1", "2"}

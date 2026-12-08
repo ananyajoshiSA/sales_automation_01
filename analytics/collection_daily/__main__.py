@@ -8,7 +8,7 @@ scripts/fetch_lead_notes.py. Steps:
              each grade against the lead's calls
   morning  — build the call list for <day> from the facts and <run_dir>/judgements.json (lead_id → {date: grade})
 
-    python -m analytics.collection_daily prepare <run_dir> [--since YYYY-MM-DDTHH:MM] [--no-fetch]
+    python -m analytics.collection_daily prepare <run_dir> [--since YYYY-MM-DDTHH:MM] [--no-fetch] [--prev <previous run_dir>]
     python -m analytics.collection_daily merge <run_dir> <date YYYY-MM-DD>
     python -m analytics.collection_daily morning <run_dir> <day YYYY-MM-DD> <out_dir> [--caller "Name"]
 """
@@ -52,6 +52,25 @@ def merge(run_dir: str, day: str, leads: list[dict]) -> tuple[int, list[str]]:
     return added, missing
 
 
+def regrade(leads: list[dict], jpath: str, cut: datetime, prev: str | None) -> set[str]:
+    """Leads to grade again whatever ``--since`` says: those with a call the previous run did not have (the dialer can
+    sync a call to LeadSquared hours after it was made, dated before the previous read; 8 Dec 2026: 17 leads), and
+    those whose latest grade no longer fits their calls (``morning.check``)."""
+    out = set()
+    if prev:
+        seen = {c["id"] for l in facts.collect(prev, facts.read_at(prev)) for c in l["calls"]}
+        out |= {l["lead_id"] for l in leads if any(c["id"] not in seen and c["t"] <= cut for c in l["calls"])}
+    if os.path.exists(jpath):
+        judged = judged_on(jpath, cut.astimezone(IST).date())
+        for l in leads:
+            if l["lead_id"] in judged and not (l["enrolled"] or l["dropped"]):
+                try:
+                    morning.check(l, judged[l["lead_id"]])
+                except ValueError:
+                    out.add(l["lead_id"])
+    return out
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m analytics.collection_daily")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -59,6 +78,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("run_dir")
     p.add_argument("--since")
     p.add_argument("--no-fetch", action="store_true")
+    p.add_argument("--prev", help="the previous run folder: leads with calls it did not have are graded again")
     g = sub.add_parser("merge")
     g.add_argument("run_dir")
     g.add_argument("day")
@@ -85,7 +105,8 @@ def main(argv: list[str] | None = None) -> None:
         since = datetime.fromisoformat(a.since).replace(tzinfo=IST) if a.since else None
         jpath = os.path.join(a.run_dir, "judgements.json")
         graded = set(json.load(open(jpath))) if os.path.exists(jpath) else set()
-        index = timelines.write(a.run_dir, leads, cut, tx_dirs, since, always={l["lead_id"] for l in leads} - graded)
+        always = ({l["lead_id"] for l in leads} - graded) | regrade(leads, jpath, cut, a.prev)
+        index = timelines.write(a.run_dir, leads, cut, tx_dirs, since, always=always)
         print(f"{len(index)} timelines in {a.run_dir}/tl")
     elif a.cmd == "merge":
         added, missing = merge(a.run_dir, a.day, leads)
