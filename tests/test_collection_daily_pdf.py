@@ -77,6 +77,18 @@ def test_callerwise_counted_from_the_mastersheet_adds_up_per_caller():
     assert sum(r["all_teams"] for r in pdf.tl_mis(got, {"Rahul Kumar"})) == 2
 
 
+def test_leads_under_someone_who_is_no_caller_are_in_no_tl_report():
+    from analytics.collection_daily.management import callerwise_from_sheet, unassigned
+    camp = "Bootcamp | US Accounting & Bookkeeping - December 5, December 6, December 7, 2026"
+    row = lambda owner: {"bootcamp_raw": camp, "owner": owner, "status": "Booking fees received", "received": 0, "balance": 500, "price": None}
+    cw = callerwise_from_sheet([row("Rahul Kumar"), row("Anmol Gakhar"), row("Anmol Gakhar"), row("Nancy Bajaj")])
+    people = {"Rahul Kumar", "Nancy Bajaj"}  # callers and TLs
+    left = unassigned(cw, people)
+    assert [(r["caller"], r["all_teams"]) for r in left] == [("Anmol Gakhar", 2)]
+    # every row is in exactly one place: a TL's report (tl_mis) or the unassigned rows
+    assert sum(r["all_teams"] for r in pdf.tl_mis(cw, people)) + sum(r["all_teams"] for r in left) == 4
+
+
 def test_management_recovery_compares_settled_bootcamps_only():
     from analytics.collection_daily.management import recovery, settled
     rows = [{"bootcamp": "Bootcamp | Law - October 24, October 25, October 26, 2026", "caller": "Yamini Hitesh Billore",

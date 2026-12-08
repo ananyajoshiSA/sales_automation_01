@@ -119,8 +119,10 @@ def against_morning(m, out_dir: str) -> tuple[int, list[str]]:
     else:
         tiles = [morning_numbers(open(os.path.join(out_dir, f"Collections plan - {team}'s team - TL {tl} - {m.day:%a %d %b %Y}.html"),
                                       encoding="utf-8").read()) for tl in m.by_tl]
-        same("leads recovered this month (TL covers added up)", (mt["rec"], mt["n"]),
-             (sum(t.get("recovered", 0) for t in tiles), sum(t.get("leads", 0) for t in tiles)))
+        # leads not with any caller yet are in the team's month but in no TL's cover (the report says so)
+        same("leads recovered this month (TL covers added up, with leads not with a caller)", (mt["rec"], mt["n"]),
+             (sum(t.get("recovered", 0) for t in tiles) + sum(r["recovered"] for r in m.unassigned),
+              sum(t.get("leads", 0) for t in tiles) + sum(r["all_teams"] for r in m.unassigned)))
     s = m.sheet_totals()
     camps = m.camps()
     same("bootcamp table · leads", sum(b["n"] for b in camps), s["n"])

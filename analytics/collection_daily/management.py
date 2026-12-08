@@ -90,6 +90,11 @@ def callerwise_from_sheet(rows: list[dict]) -> list[dict]:
     return list(by.values())
 
 
+def unassigned(callerwise: list[dict], people: set[str]) -> list[dict]:
+    """Caller-wise rows whose owner is none of ``people`` (the team's callers and TLs), as ``pdf.tl_mis`` matches them."""
+    return [r for r in callerwise if not any(same_person(r["caller"], c) for c in people)]
+
+
 def month_mis(pool: str, month: date, sides) -> tuple[str, list[dict], list[dict], set[str]]:
     """(as-of, rows, the MIS tab's own rows, sides counted from the Mastersheet). A side whose MIS tab is behind the
     Mastersheet is counted from the Mastersheet (the user, 2 Dec 2026: the new December MIS showed 0 of 101 recovered
@@ -221,7 +226,13 @@ class Management:
         except ValueError:  # a week ago the sheet had no tab for this month yet (December's first week)
             week = []
         self.week = [r for r in week if r["side"].lower() in side.lower()]
-        self.cw_now = load_callerwise(pool, month)
+        # the TL reports' own caller-wise rows: from the Mastersheet while the MIS is behind (pdf.build does the same)
+        self.cw_now = (callerwise_from_sheet(sheet_rows(pool, f"{month:%B %Y}", side)) if self.from_sheet
+                       else load_callerwise(pool, month))
+        # rows whose owner is none of the team's callers or TLs (8 Dec 2026: 15 new leads still under the AD) are in the
+        # team's figures but in no TL's report
+        team_people = {l["caller"] for l in leads if l["side"] == side} | {l["tl"] for l in leads if l["side"] == side}
+        self.unassigned = unassigned(self.cw_now, team_people)
         self.cw_settled = settled(self.cw_now, day)
         self.cw_oct = load_callerwise(pool, self.before)
         self.students = students_of(pool, month, side)
@@ -262,6 +273,13 @@ class Management:
                 self.data_notes.append(f"{len(bare)} rows in the pool sheet have no month yet ("
                                        + ", ".join(f"{c} {k}" for k, c in camps.most_common()) + "). They are left out of the "
                                        f"{month:%B} figures until the sheet files them.")
+        if self.unassigned:
+            n, rs = sum(r["all_teams"] for r in self.unassigned), sum(r["pending_amount"] for r in self.unassigned)
+            camps = Counter(short(r["bootcamp"]) for r in self.unassigned for _ in range(r["all_teams"]))
+            self.data_notes.append(f"{n} {month:%B} leads ({', '.join(f'{c} {k}' for k, c in camps.most_common())}; {lakh(rs)} still to "
+                                   f"collect) are under {', '.join(sorted({r['caller'] for r in self.unassigned}))} in the pool sheet, "
+                                   "not with a caller. They are in the team's figures but in no team leader's report until they are "
+                                   "given to callers.")
         self.compliance = [c for c in compliance if c.get("side") == side]
         args = (leads, self.rows, {"day": "", "leads": {}}, self.cut, day, load_feedback(run_dir),
                 (self.as_of, self.mis), self.students, {"transcripts": "", "pool_read": "", "prev_cut": ""})
@@ -453,7 +471,8 @@ class Management:
         for r in self.sheet:
             if (r["status"] or "").lower() == OPEN:
                 held[r["owner"]] += r["balance"] or 0
-        zero = sorted((o for o, v in cash.items() if v <= 0 and held[o] > 0 and not self.away(o)), key=lambda o: -held[o])
+        nobody = {r["caller"] for r in self.unassigned}  # leads not with a caller yet: the data note says so
+        zero = sorted((o for o, v in cash.items() if v <= 0 and held[o] > 0 and not self.away(o) and o not in nobody), key=lambda o: -held[o])
         out = []
         if quiet := self.quiet_day():
             out.append(f"<b>The team made only {quiet[0]} calls on collection leads on {self.yday:%A}, against about {quiet[1]} on a usual "
@@ -508,13 +527,14 @@ class Management:
                 ("Bootcamp that paid the most", f"{e(camps[0]['name'])}: {lakh(camps[0]['cash'])}" if camps and camps[0]["cash"] > 0 else "None"),
                 (f"Enrolled on {self.yday:%A}", f"{sum(enrolled.values())} leads: " + ", ".join(f"{e(first(c))} {k}" for c, k in enrolled.most_common())
                  if enrolled else "None")]
-        zero = sorted(o for o, v in cash.items() if v <= 0 and not self.away(o))
+        nobody = {r["caller"] for r in self.unassigned}  # an AD holding leads not given out yet is not a caller
+        zero = sorted(o for o, v in cash.items() if v <= 0 and not self.away(o) and o not in nobody)
         stuck = [b for b in self.judged() if b["cash"] <= 0 and b["open"]]
         if not self.has_prev:
             good = [("Money received", "Not shown today (see the note at the top)"), good[-1]]
         low = [b for b in self.judged() if b["open"]]
         low = min(low, key=lambda b: (b["rec"] / b["n"], -b["open_rs"])) if low else None
-        bad = [("No payment received", (f"{len(zero)} of {len(cash)} callers: " + ", ".join(e(first(o)) for o in zero) if zero else "Every caller had a payment")
+        bad = [("No payment received", (f"{len(zero)} of {len(set(cash) - nobody)} callers: " + ", ".join(e(first(o)) for o in zero) if zero else "Every caller had a payment")
                 if self.has_prev else "Not shown today"),
                ("Lowest recovery", f"{e(low['name'])}: {pct(low['rec'], low['n'])}% of leads recovered; {low['open']} leads still owe {lakh(low['open_rs'])}"
                 if low else "—"),
