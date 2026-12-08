@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "webengage": {
+      "type": "http",
+      "url": "https://mcp.in.webengage.ai/mcp",
+      "headers": {
+        "x-request-account-id": "in~11b5641a6",
+        "x-request-api-token": "set-by-environment-network-secret"
+      }
+    }
+  }
+}
