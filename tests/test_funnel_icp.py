@@ -118,6 +118,31 @@ def test_caller_list_priorities_tabs_and_icp_choice(tmp_path):
     assert openpyxl.load_workbook(path).sheetnames == ["How to use", "Call list", "Already enrolled"]
 
 
+def test_zoom_attendance_ranks_strong_icp_on_2_days_above_weak_icp_on_3(tmp_path):
+    from analytics import funnel_icp_callers as fc
+
+    zoom = {"2026-10-05T08:00:00Z": [{"email": "R@x.in", "minutes": 40}, {"email": "t@x.in", "minutes": 50}],
+            "2026-10-06T08:00:00Z": [{"email": "r@x.in", "minutes": 30}, {"email": "t@x.in", "minutes": 9},
+                                     {"email": "n@x.in", "minutes": 60}],
+            "2026-10-07T08:00:00Z": [{"email": "t@x.in", "minutes": 20}]}
+    path = os.path.join(tmp_path, "z.json")
+    json.dump(zoom, open(path, "w"))
+    att = fc.read_attendance(path)
+    assert att == {"r@x.in": [1, 2], "t@x.in": [1, 3], "n@x.in": [2]}  # under 10 minutes does not count
+    m = {**MAP, "playbook": {}, "stated_icp_codes": {}}
+    leads = LEADS + [lead("9000000005", "ret-a", "2026-10-03T14:00", "r@x.in"),
+                     lead("9000000006", "gen-a", "2026-10-03T15:00", "t@x.in"),
+                     lead("9000000007", "edu-a", "2026-10-03T16:00")]
+    tp = fi.timepay_by_phone(LOGS)
+    r = fi.build(leads, SALES, m, tp)
+    rows = {x["Phone"]: x for x in fc.caller_rows(leads, r, m, tp, {}, att)}
+    strong, weak, none = rows["9000000005"], rows["9000000006"], rows["9000000007"]
+    assert (strong["prio"], strong["Bootcamp days attended (Zoom)"]) == (2, "Day 1, Day 2")  # Retired sells
+    assert (weak["prio"], weak["Bootcamp days attended (Zoom)"]) == (4, "Day 1, Day 3")  # General: no sales
+    assert none["prio"] == 11 and none["Bootcamp days attended (Zoom)"] == "None"  # not reached, did not attend
+    assert all(c[0] == "PASS" for c in fc.caller_checks(list(rows.values()), r))
+
+
 def test_shipped_maps_have_a_playbook_for_every_icp():
     for name in os.listdir(fi.MAPS_DIR):
         m = json.load(open(os.path.join(fi.MAPS_DIR, name), encoding="utf-8"))

@@ -59,8 +59,43 @@ def read_stated(path: str | None, codes: dict[str, str]) -> dict[str, str]:
     return out
 
 
+MIN_MINUTES = 10  # a day counts as attended only with 10+ minutes in the session (drops click-in-and-leave)
+ATTEND_TEXT = {1: "1 · Came all 3 days, strong ICP", 2: "2 · Came 2 days, strong ICP",
+               3: "3 · Came all 3 days, weaker ICP", 4: "4 · Came 2 days, weaker ICP",
+               5: "5 · Came 1 day, strong ICP", 6: "6 · Came 1 day, weaker ICP"}
+ATTEND_MEANING = {
+    1: "Attended all 3 bootcamp days on Zoom, and their ICP buys at or above the campaign average",
+    2: "Attended 2 days, ICP buys at or above average (a strong ICP on 2 days beats a weaker ICP on 3)",
+    3: "Attended all 3 days, ICP buys below average",
+    4: "Attended 2 days, ICP buys below average",
+    5: "Attended 1 day, ICP buys at or above average",
+    6: "Attended 1 day, ICP buys below average"}
+NOT_ATTEND_TEXT = {7: "7 · Did not attend, said yes, strong ICP", 8: "8 · Did not attend, said yes, weaker ICP",
+                   9: "9 · Did not attend, callback/unclear, strong ICP",
+                   10: "10 · Did not attend, callback/unclear, weaker ICP",
+                   11: "11 · Did not attend, AI never reached", 12: "12 · Did not attend, said no: call last"}
+
+
+def read_attendance(path: str | None) -> dict[str, list[int]]:
+    """email -> bootcamp days attended (1, 2, 3) from a JSON of ``{session start: [attendee rows]}``
+    (``integrations.zoom.attendance`` rows). Days are numbered by session date; 10+ minutes counts."""
+    import json
+
+    if not path:
+        return {}
+    with open(path, encoding="utf-8") as f:
+        sessions = json.load(f)
+    out: dict[str, list[int]] = {}
+    for day, start in enumerate(sorted(sessions), 1):
+        for p in sessions[start]:
+            e = email_key(p.get("email"))
+            if e and (p.get("minutes") or 0) >= MIN_MINUTES and day not in out.setdefault(e, []):
+                out[e].append(day)
+    return out
+
+
 def caller_rows(leads: list[dict], result: dict, icp_map: dict, tp: dict[str, dict] | None,
-                stated: dict[str, str]) -> list[dict]:
+                stated: dict[str, str], attended: dict[str, list[int]] | None = None) -> list[dict]:
     pages, segs, book = icp_map["pages"], icp_map.get("general_segments", {}), icp_map.get("playbook", {})
     people = first_touch(leads)
     sold = {s["key"]: s for s in result["sales"] if s["key"]}
@@ -95,10 +130,24 @@ def caller_rows(leads: list[dict], result: dict, icp_map: dict, tp: dict[str, di
                6: "Blacklisted on the dialer: check before calling" if any(d.startswith("Blacklisted") for d in dispos)
                else "Wrong number on the AI call: check the number first" if any(d.startswith("Wrong Number") for d in dispos)
                else "Said no to the AI agent: one polite call to confirm"}[prio]
+        days = sorted((attended or {}).get(email_key(row.get("email")), []))
+        ptext = PRIORITY_TEXT[prio]
+        if attended is not None:
+            if days:  # real Zoom attendance outranks anything said on the AI call
+                n = len(days)
+                prio = {(3, True): 1, (2, True): 2, (3, False): 3, (2, False): 4, (1, True): 5, (1, False): 6}[(n, high)]
+                ptext = ATTEND_TEXT[prio]
+                why = f"Came to Day {', '.join(map(str, days))} on Zoom; {use} {tier}"
+            else:
+                prio += 6
+                ptext = NOT_ATTEND_TEXT[prio]
+                why = f"Did not attend on Zoom (by email). {why}"
         pb = book.get(use, {})
         rows.append({
             "tab": "Already enrolled" if key in sold else "Call list", "prio": prio,
-            "Priority": PRIORITY_TEXT[prio], "Why this priority": why,
+            "Priority": ptext, "Why this priority": why,
+            "Bootcamp days attended (Zoom)": ", ".join(f"Day {d}" for d in days) if days else (
+                "None" if attended is not None else ""), "came_day3": 3 in days,
             "Name": row.get("name") or row.get("fullName") or "", "Phone": key if key.isdigit() else "",
             "Email": email_key(row.get("email")), "ICP": use, "ICP sales so far": sales_so_far,
             "Said yes to the AI agent?": answer, "AI call summary": t.get("summary", ""),
@@ -116,11 +165,12 @@ def caller_rows(leads: list[dict], result: dict, icp_map: dict, tp: dict[str, di
     for r in rows:
         if r["tab"] == "Already enrolled":
             r["Priority"], r["Why this priority"] = "", "Already enrolled: hand over to onboarding"
-    rows.sort(key=lambda r: (r["prio"], -r["rate"], r["Last AI call (IST)"] or "~"))
+    rows.sort(key=lambda r: (r["prio"], -r["rate"], not r["came_day3"], r["Last AI call (IST)"] or "~"))
     return rows
 
 
-COLS = ["Priority", "Name", "Phone", "ICP", "ICP sales so far", "Said yes to the AI agent?", "AI call summary",
+COLS = ["Priority", "Name", "Phone", "ICP", "ICP sales so far", "Bootcamp days attended (Zoom)",
+        "Said yes to the AI agent?", "AI call summary",
         "Why this priority", "Open with", "Story to tell", "Day to point to", "Pain to touch", "AI call result",
         "AI attempts", "Last AI call (IST)", "ICP from ad", "ICP from what they told the AI", "Check", "Segment",
         "Ad they responded to", "Signed up (IST)", "Email", "Call outcome (fill in)", "Next step (fill in)"]
@@ -141,7 +191,7 @@ def caller_checks(rows: list[dict], result: dict) -> list[tuple[str, str, str]]:
     bad = {k: (v, result["icp"].get(k, {}).get("leads")) for k, v in by_ad.items()
            if v != result["icp"].get(k, {}).get("leads")}
     out.append(("PASS" if not bad else "FAIL", "Caller list: leads per ad ICP = stage 1", str(bad) if bad else "ok"))
-    noprio = sum(1 for r in rows if r["tab"] == "Call list" and r["prio"] not in PRIORITY_TEXT)
+    noprio = sum(1 for r in rows if r["tab"] == "Call list" and not 1 <= r["prio"] <= 12)
     out.append(("PASS" if not noprio else "FAIL", "Caller list: every lead to call has a priority", f"{noprio} without"))
     return out
 
@@ -165,7 +215,8 @@ def write_caller_xlsx(rows: list[dict], path: str, title: str, fresh: str, icp_m
         ["7. 'Already enrolled' is for onboarding, not sales."],
         [],
         ["Priority", "Meaning"],
-        *[[PRIORITY_TEXT[k], v] for k, v in {
+        *([[ATTEND_TEXT[k], v] for k, v in ATTEND_MEANING.items()] if any(r["prio"] > 6 for r in rows) else []),
+        *[[NOT_ATTEND_TEXT[k + 6] if any(r["prio"] > 6 for r in rows) else PRIORITY_TEXT[k], v] for k, v in {
             1: "Said yes to the AI agent, and their ICP buys at or above the campaign average",
             2: "Said yes, but their ICP buys below average (or has no sales yet)",
             3: "Asked for a callback or gave no clear answer; ICP buys above average",
