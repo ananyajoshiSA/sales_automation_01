@@ -96,7 +96,8 @@ def result(**kw) -> dict:
          "subscore_reasons": {k: "r" for k in dr.SUBSCORES}, "burning_problem": "IDENTIFIED",
          "compliance_flags": 'CRITICAL: Income projection ("you can easily earn from like six dollars to 25 dollars an hour")',
          "sheet": sheet, "pdf": {**{f: "x" for f in dr.PDF_FIELDS}, "what_went_wrong": ["a"], "improvements": ["b"]},
-         "tags": {"strengths": [], "gaps": ["income_claim"]}, "quality_note": ""}
+         "tags": {"strengths": [], "gaps": ["income_claim"]}, "quality_note": "",
+         "iit_pitch": {"status": "NOT_PITCHED", "count": 0, "mistakes": [], "summary": "Not mentioned in the follow-up calls."}}
     return {**r, **kw}
 
 

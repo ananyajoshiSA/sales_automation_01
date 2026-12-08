@@ -15,6 +15,8 @@ import os
 import re
 from pathlib import Path
 
+from analytics.discovery_audit_module import iit
+
 PROMPT = Path(__file__).with_name("prompts") / "final_prompt_oct_2026.txt"
 READER = Path(__file__).with_name("prompts") / "reader.md"
 PER_PACK = 5
@@ -162,7 +164,8 @@ def quotes_missing(result: dict, transcript: str) -> list[str]:
     text = norm(transcript)
     fields = list(result.get("sheet", {}).values()) + [result.get("compliance_flags", "")] + \
         [v if isinstance(v, str) else " ".join(v) for v in result.get("pdf", {}).values()]
-    return [q for f in fields for q in QUOTE.findall(f or "") if norm(q) not in text]
+    return [q for f in fields for q in QUOTE.findall(f or "") if norm(q) not in text] + \
+        [q for q in iit.quoted(result) if norm(q) not in text]
 
 
 def problems(result: dict, transcript: str) -> list[str]:
@@ -187,6 +190,7 @@ def problems(result: dict, transcript: str) -> list[str]:
         out.append(f"subscore_reasons needs one short reason for each of {sorted(SUBSCORES)}")
     if sheet.get("IIT Compliance") not in IIT:
         out.append(f"IIT Compliance must be one of {sorted(IIT)}")
+    out += iit.problems(result)
     bp = result.get("burning_problem")
     if bp not in ("IDENTIFIED", "NOT IDENTIFIED"):
         out.append("burning_problem must be IDENTIFIED or NOT IDENTIFIED")

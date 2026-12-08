@@ -17,7 +17,7 @@ from datetime import timedelta
 
 from openpyxl import Workbook
 
-from analytics.discovery_audit_module import hold
+from analytics.discovery_audit_module import hold, iit
 from analytics.discovery_audit_module import reading as dr
 from analytics.discovery_audit_module.report import (AMBER, CSS, _style, ddmmyyyy, e, mmss, mobile, print_pdf, review_box, review_cell,
                                                      safe, shade_held, when)
@@ -198,6 +198,7 @@ def lead_pdf_html(r: dict, history: dict, fresh: str) -> str:
 <h1>FOLLOW-UP CALL FEEDBACK REPORT — LawSikho / SkillArbitrage</h1>
 <div class=mut>Counsellor(s): {e(sh['Caller Name'])} (LeadSquared: {e(callers(ent))}) · moved to {STAGE} {e(reading.ist(ent['moved_utc']))} IST · follow-up calls read together</div>
 {flag}
+{iit.html_block(res, 'the follow-up calls')}
 <h2>SECTION 1 — CALL INFORMATION</h2><table>
 <tr><th>Moved to {STAGE}</th><td>{e(reading.ist(ent['moved_utc']))} IST</td><th>Lead name</th><td>{e(sh['Lead Name'])} <span class=mut>(LeadSquared: {e(lead_name(ent))})</span></td></tr>
 <tr><th>Mobile number</th><td>{e(sh['Mobile Number'])}</td><th>Talk time (scored calls)</th><td>{e(sh['Duration'])}</td></tr>
@@ -237,6 +238,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
 
     trs = "".join(f"{tr(r['entry'])}<td>{e(name(r))}</td><td>{e(callers(r['entry']))}</td><td><b>{POT[r['sheet']['Conversion Potential (H,M,L)']]}</b></td>"
                   f"<td>{r['strict']:g}/10 {r['band']}</td><td>{e(r['discovery'])}</td><td>{'CRITICAL' if r['result']['compliance_flags'] != 'NONE' else '—'}</td>"
+                  f"<td>{iit.short_html(r['result'])}</td>"
                   f"<td>{tag(r['entry'])}{e(r['result']['pdf']['highlight_end'])}</td></tr>" for r in rows)
     nas = "".join(f"{tr(m)}<td>{e(lead_name(m))}</td><td>{e(callers(m))}</td><td>{tag(m)}{e(needs_check(m, st)[0])}</td>"
                   f"<td>{e(hold.DONT_ACT if under(m) else needs_check(m, st)[1])}</td></tr>" for m, st, _ in missing)
@@ -246,6 +248,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
     mvs, rvs = "".join(mv_row(*m) for m in final), "".join(mv_row(*m) for m in review)
     cal = "".join("<tr>" + "".join(f"<td>{e(v)}</td>" for v in rw) + "</tr>" for rw in by_caller)
     crit = [r for r in rows if r["result"]["compliance_flags"] != "NONE"]
+    iit_line = iit.team_line(rows, lambda r: callers(r['entry']))
     by_mover = Counter(callers(x) for x, _ in final)
     keys = [reading.lead_key(r["entry"]) for r in rows] + [reading.lead_key(x) for x, _ in moved] + [reading.lead_key(m) for m, _, _ in missing]
     box = review_box(late, hold.groups(held, keys), "lead")
@@ -253,13 +256,14 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
     return f"""<!doctype html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
 <h1>Follow-up Call Audit — {ddmmyyyy(day)}</h1><div class=mut>All teams · leads moved to "{STAGE}" that day · the follow-up calls of the counsellor who moved them, read together up to the move (from Discovery Call Done or their previous move into the stage, at most 30 days back) · data read {e(fresh)} IST</div>
 {box}<div class=hl><b>For team leaders:</b> {f"{len(crit)} lead{'s' if len(crit) != 1 else ''} heard a prohibited claim; coach those callers today ({e(', '.join(sorted({callers(r['entry']) for r in crit})))})." if crit else "No prohibited claims heard."}
+{iit_line}
 {f"{len(final)} lead{'s were' if len(final) != 1 else ' was'} moved to closure without a follow-up conversation ({e(', '.join(f'{c} {k}' for c, k in by_mover.most_common()))}): ask the caller why." if final else ""}
 {f"{len(review)} more moved without a conversation are under review (listed separately): don't act on them yet." if review else ""}
 {f"{len(missing)} lead{'s need' if len(missing) != 1 else ' needs'} a check (listed at the end)." if missing else ""}</div>
 <p>Leads moved: <b>{n_found}</b> · audited: <b>{len(rows)}</b> · moved without a conversation: <b>{len(moved)}</b>{f" (<b>{len(review)} under review</b>)" if review else ""} · need a check: <b>{len(missing)}</b></p>
-<h2>BY CALLER</h2><table class=list><tr><th>Caller</th><th>Leads</th><th>High</th><th>Medium</th><th>Low</th><th>CRITICAL</th><th>Moved without a conversation</th></tr>{cal}</table>
-<h2>AUDITED LEADS (highest potential first)</h2><table class=list><colgroup><col style="width:13%"><col style="width:14%"><col style="width:8%"><col style="width:10%"><col style="width:12%"><col style="width:9%"><col></colgroup>
-<tr><th>Lead</th><th>Caller</th><th>Sheet</th><th>Score /10</th><th>Discovery audit</th><th>Compliance</th><th>Where it stood at the move</th></tr>{trs}</table>
+<h2>BY CALLER</h2><table class=list><tr><th>Caller</th><th>Leads</th><th>High</th><th>Medium</th><th>Low</th><th>CRITICAL</th><th>IIT pitched wrongly</th><th>IIT not pitched</th><th>Moved without a conversation</th></tr>{cal}</table>
+<h2>AUDITED LEADS (highest potential first)</h2><table class=list><colgroup><col style="width:12%"><col style="width:13%"><col style="width:7%"><col style="width:9%"><col style="width:11%"><col style="width:9%"><col style="width:9%"><col></colgroup>
+<tr><th>Lead</th><th>Caller</th><th>Sheet</th><th>Score /10</th><th>Discovery audit</th><th>Compliance</th><th>IIT pitch</th><th>Where it stood at the move</th></tr>{trs}</table>
 {f'<h2>MOVED WITHOUT A CONVERSATION</h2><table class=list>{head}{mvs}</table>' if final else ''}
 {f'<h2 class=revh>MOVED WITHOUT A CONVERSATION: UNDER REVIEW (don&#39;t act yet)</h2><table class=list>{head}{rvs}</table>' if review else ''}
 {f'<h2>NEEDS A CHECK</h2><table class=list><tr><th>Lead</th><th>Caller</th><th>What happened</th><th>What to do</th></tr>{nas}</table>' if missing else ''}
@@ -270,7 +274,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
 
 FRONT = ["#", "Lead Name (LeadSquared)", "Current Stage (LeadSquared)", "Lead Owner (LeadSquared)", "Caller(s) in LeadSquared",
          f"Moved to {STAGE} (IST)", "Calls scored from", "Audit Status"]
-EXTRA = ["Discovery audit (H/M/L)", "Strict Conversion Potential (H,M,L)", "Score /10 (PDF, strict)", "Compliance Flags", "Burning Problem",
+EXTRA = ["Discovery audit (H/M/L)", "Strict Conversion Potential (H,M,L)", "Score /10 (PDF, strict)", "Compliance Flags", "IIT Pitch", "Burning Problem",
          "Subscores (interest/pain/signals/objections/commitment)", "Scored calls", "Not a conversation (Claude)",
          "Background calls (not scored)", "Compliance re-check", "Note"]
 
@@ -299,7 +303,9 @@ def by_caller_rows(rows: list[dict], moved: list) -> list[list]:
         rs = by.get(c, [])
         cnt = Counter(r["sheet"]["Conversion Potential (H,M,L)"] for r in rs)
         out.append([c, len(rs), cnt.get("H", 0), cnt.get("M", 0), cnt.get("L", 0),
-                    sum(r["result"]["compliance_flags"] != "NONE" for r in rs), mv.get(c, 0)])
+                    sum(r["result"]["compliance_flags"] != "NONE" for r in rs),
+                    sum(iit.of(r["result"])["status"] == "MISTAKES" for r in rs),
+                    sum(iit.of(r["result"])["status"] == "NOT_PITCHED" for r in rs), mv.get(c, 0)])
     return out
 
 
@@ -328,12 +334,12 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
     for i, r in enumerate(rows, 1):
         s, res, ent = r["result"]["subscores"], r["result"], r["entry"]
         ws.append(front(i, ent, "Audited") + [r["sheet"][c] for c in reading.SHEET_COLUMNS] + [
-            r["discovery"], r["strict_label"], f"{r['strict']:g}/10 {r['band']}", res["compliance_flags"], res["burning_problem"],
+            r["discovery"], r["strict_label"], f"{r['strict']:g}/10 {r['band']}", res["compliance_flags"], iit.cell(res), res["burning_problem"],
             f"{s['interest']:g}/{s['burning_problem']:g}/{s['buying_signals']:g}/{(1.5 if not s['objection_raised'] else s['objections']):g}/{s['commitment']:g}",
             len(ent["calls"]), ", ".join(res.get("not_a_conversation") or []) or "None", len(ent.get("background") or []),
             (res.get("review") or {}).get("verdict", "not re-checked"), " ".join(x for x in (ent.get("note"), res.get("quality_note")) if x),
             review_cell(held, ent)])
-    _style(ws, [4, 18, 16, 16, 18, 16, 30, 10, 14, 18, 11, 8, 12, 11, 40, 40, 24, 40, 36, 40, 13, 50, 45, 60, 16, 11, 12, 30, 14, 14, 8, 16, 10, 11, 30, 30])
+    _style(ws, [4, 18, 16, 16, 18, 16, 30, 10, 14, 18, 11, 8, 12, 11, 40, 40, 24, 40, 36, 40, 13, 50, 45, 60, 16, 11, 12, 30, 45, 14, 14, 8, 16, 10, 11, 30, 30])
     shade_held(ws, ws.max_column)
     ws.freeze_panes = "J2"
 
@@ -351,7 +357,7 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
     lines += [[k, rel.get(x, 0), stc.get(x, 0)] for k, x in (("High", "H"), ("Medium", "M"), ("Low", "L"))]
     lines += [[], ["IIT Compliance", "Leads"]] + [[k, sum(r['sheet']['IIT Compliance'] == k for r in rows)] for k in sorted(reading.IIT)]
     lines += [[], ["Leads with a prohibited claim (CRITICAL)", sum(r['result']['compliance_flags'] != 'NONE' for r in rows)], [],
-              ["By caller", "Leads", "High", "Medium", "Low", "CRITICAL", "Moved without a conversation"]]
+              ["By caller", "Leads", "High", "Medium", "Low", "CRITICAL", "IIT pitched wrongly", "IIT not pitched", "Moved without a conversation"]]
     cal = by_caller_rows(rows, moved)
     for ln in lines + cal:
         sm.append(ln)
@@ -462,6 +468,9 @@ HOW = [
     "Conversion Potential (the prompt's relaxed rule): no objection raised = full 1.5; H 6.5+, M 4.0-6.4, L below 4.0. Strict column: "
     "no objection but something left open = 0.75; H 7.0+. The PDF score out of 10 is the strict total (HOT 7+, WARM 4-6.9, COLD below 4).",
     "Discovery audit column: that audit's H/M/L for the same lead, when its files were on this machine; otherwise \"Not in the discovery audit\".",
+    "IIT pitch: every time the counsellor names IIT Roorkee it must be \"iHUB IIT Roorkee\". The reader lists each time it was "
+    "named without iHUB (exact words, the call, what to say instead); one such mention makes the lead Non-Compliant. A lead where "
+    "IIT Roorkee was never mentioned is shown in bold red as NOT PITCHED. Results read before this check show the status only.",
     "Checks: every quoted phrase was matched word for word against the transcripts (a row that fails is redone), and every compliance "
     "decision was re-checked by a second Claude reading against the prompt's fixed bar.",
     f"Needs a check: a lead whose 2+ minute call has no recording in Salesa yet. It is tried again on the next two mornings; after the "
