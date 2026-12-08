@@ -143,6 +143,24 @@ def test_zoom_attendance_ranks_strong_icp_on_2_days_above_weak_icp_on_3(tmp_path
     assert all(c[0] == "PASS" for c in fc.caller_checks(list(rows.values()), r))
 
 
+def test_zoom_attendance_falls_back_to_a_unique_full_name(tmp_path):
+    from analytics import funnel_icp_callers as fc
+
+    zoom = {"d1": [{"email": "other@x.in", "name": "Asha  Rao", "minutes": 30},
+                   {"email": "s1@x.in", "name": "Ravi Kumar", "minutes": 30},
+                   {"email": "s2@x.in", "name": "Ravi Kumar", "minutes": 30}]}
+    path = os.path.join(tmp_path, "z.json")
+    json.dump(zoom, open(path, "w"))
+    att = fc.read_attendance(path)
+    assert att["name:asha rao"] == [1] and "name:ravi kumar" not in att  # two Zoom emails share it: dropped
+    m = {**MAP, "playbook": {}, "stated_icp_codes": {}}
+    leads = LEADS + [{**lead("9000000008", "ret-a", "2026-10-03T17:00", "asha@gmail.com"), "name": "Asha Rao"}]
+    tp = fi.timepay_by_phone(LOGS)
+    r = fi.build(leads, SALES, m, tp)
+    row = {x["Phone"]: x for x in fc.caller_rows(leads, r, m, tp, {}, att)}["9000000008"]
+    assert row["Bootcamp days attended (Zoom)"] == "Day 1 (by name)" and "confirm on the call" in row["Why this priority"]
+
+
 def test_shipped_maps_have_a_playbook_for_every_icp():
     for name in os.listdir(fi.MAPS_DIR):
         m = json.load(open(os.path.join(fi.MAPS_DIR, name), encoding="utf-8"))

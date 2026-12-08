@@ -86,12 +86,27 @@ def read_attendance(path: str | None) -> dict[str, list[int]]:
     with open(path, encoding="utf-8") as f:
         sessions = json.load(f)
     out: dict[str, list[int]] = {}
+    names: dict[str, set[str]] = {}
     for day, start in enumerate(sorted(sessions), 1):
         for p in sessions[start]:
-            e = email_key(p.get("email"))
-            if e and (p.get("minutes") or 0) >= MIN_MINUTES and day not in out.setdefault(e, []):
-                out[e].append(day)
+            e, n = email_key(p.get("email")), name_key(p.get("name"))
+            if n:
+                names.setdefault(n, set()).add(e)
+            if (p.get("minutes") or 0) < MIN_MINUTES:
+                continue
+            for k in ([e] if e else []) + ([f"name:{n}"] if n else []):
+                if day not in out.setdefault(k, []):
+                    out[k].append(day)
+    for n, emails in names.items():  # a name shared by two different Zoom emails could be two people: drop it
+        if len(emails - {""}) > 1:
+            out.pop(f"name:{n}", None)
     return out
+
+
+def name_key(value: Any) -> str:
+    """Lower-case full name with single spaces; only names of two or more words are used for matching."""
+    words = "".join(c if c.isalpha() or c == " " else " " for c in str(value or "").lower()).split()
+    return " ".join(words) if len(words) >= 2 else ""
 
 
 def caller_rows(leads: list[dict], result: dict, icp_map: dict, tp: dict[str, dict] | None,
@@ -102,6 +117,7 @@ def caller_rows(leads: list[dict], result: dict, icp_map: dict, tp: dict[str, di
     total_leads = sum(v["leads"] for v in result["icp"].values()) or 1
     avg = sum(v["sales"] for v in result["icp"].values()) / total_leads
     rate = {k: (v["sales"] / v["leads"] if v["leads"] else 0.0) for k, v in result["icp"].items()}
+    lead_names = Counter(name_key(r.get("name") or r.get("fullName")) for r in people.values())
     rows = []
     for key, row in people.items():
         slug = page_slug(row.get("pageUrl"))
@@ -131,13 +147,18 @@ def caller_rows(leads: list[dict], result: dict, icp_map: dict, tp: dict[str, di
                else "Wrong number on the AI call: check the number first" if any(d.startswith("Wrong Number") for d in dispos)
                else "Said no to the AI agent: one polite call to confirm"}[prio]
         days = sorted((attended or {}).get(email_key(row.get("email")), []))
+        by_name = False
+        nk = name_key(row.get("name") or row.get("fullName"))
+        if not days and nk and lead_names[nk] == 1 and f"name:{nk}" in (attended or {}):
+            days, by_name = sorted(attended[f"name:{nk}"]), True
         ptext = PRIORITY_TEXT[prio]
         if attended is not None:
             if days:  # real Zoom attendance outranks anything said on the AI call
                 n = len(days)
                 prio = {(3, True): 1, (2, True): 2, (3, False): 3, (2, False): 4, (1, True): 5, (1, False): 6}[(n, high)]
                 ptext = ATTEND_TEXT[prio]
-                why = f"Came to Day {', '.join(map(str, days))} on Zoom; {use} {tier}"
+                why = (f"Came to Day {', '.join(map(str, days))} on Zoom"
+                       f"{' (matched by name: confirm on the call)' if by_name else ''}; {use} {tier}")
             else:
                 prio += 6
                 ptext = NOT_ATTEND_TEXT[prio]
@@ -146,8 +167,8 @@ def caller_rows(leads: list[dict], result: dict, icp_map: dict, tp: dict[str, di
         rows.append({
             "tab": "Already enrolled" if key in sold else "Call list", "prio": prio,
             "Priority": ptext, "Why this priority": why,
-            "Bootcamp days attended (Zoom)": ", ".join(f"Day {d}" for d in days) if days else (
-                "None" if attended is not None else ""), "came_day3": 3 in days,
+            "Bootcamp days attended (Zoom)": (", ".join(f"Day {d}" for d in days) if days else (
+                "None" if attended is not None else "")) + (" (by name)" if by_name else ""), "came_day3": 3 in days,
             "Name": row.get("name") or row.get("fullName") or "", "Phone": key if key.isdigit() else "",
             "Email": email_key(row.get("email")), "ICP": use, "ICP sales so far": sales_so_far,
             "Said yes to the AI agent?": answer, "AI call summary": t.get("summary", ""),
