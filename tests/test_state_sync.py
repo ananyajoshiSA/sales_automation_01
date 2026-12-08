@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import tarfile
+import time
 
 import pytest
 import responses
@@ -396,3 +397,80 @@ def test_an_empty_saved_folder_comes_back_as_a_folder(mailer, tmp_path):
     shutil.rmtree(empty)
     ss.load("darshan")
     assert empty.is_dir()
+
+
+DAY = 86400
+
+
+def daily(tmp_path):
+    """Inayat-style folders: old and new daily files, plus files that must stay however old they are."""
+    scratch, data = tmp_path / "scratchpad", tmp_path / "repo" / "data"
+    old, new = time.time() - 30 * DAY, time.time() - 2 * DAY
+    files = {
+        data / "inayat_snap_1110.json": old, data / "inayat_snapshot_1110_merged.json": old,
+        data / "fetch_cache" / "inayat" / "ev22_202611090000_202611100000_20261101_20261116.json": old,
+        data / "review" / "20261110" / "out_1.json": old,  # every past lead reading: the plan reads them all
+        data / "not_on_team.json": old,  # a setting, no date
+        scratch / "plan" / "build_1110.py": old,  # code, even with a date
+        data / "inayat_snap_1205.json": new, data / "fetch_cache" / "inayat" / "ev22_202612040000_202612050000_20261120_20261205.json": new,
+    }
+    for p, when in files.items():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(p.name.encode() * 50)
+        os.utime(p, (when, when))
+    return [str(scratch), str(data)], files
+
+
+def test_trim_deletes_only_old_dated_files_drive_holds_and_a_wipe_brings_back_only_what_is_left(mailer, tmp_path, capsys):
+    paths, files = daily(tmp_path)
+    data = tmp_path / "repo" / "data"
+    first = ss.save("inayat", paths)
+    assert ss.main(["trim", "inayat", *paths, "--keep", "*/review/*"]) == 0
+    assert "deleted 3 files" in capsys.readouterr().out
+    gone = {data / "inayat_snap_1110.json", data / "inayat_snapshot_1110_merged.json",
+            data / "fetch_cache" / "inayat" / "ev22_202611090000_202611100000_20261101_20261116.json"}
+    assert {p for p in files if not p.exists()} == gone
+    assert (data / "review" / "20261110" / "out_1.json").exists() and (data / "fetch_cache" / "inayat").is_dir()
+    ss.save("inayat", paths)
+    wipe(tmp_path, paths)
+    assert ss.load("inayat")["files"] == len(files) - 3  # only what the chat still had comes back
+    assert not any(p.exists() for p in gone)
+    older = ss.load("inayat", version=first["version"], into=str(tmp_path / "old"))  # Drive still has every trimmed file
+    assert older["files"] == len(files)
+    snap = data / "inayat_snap_1110.json"
+    assert (tmp_path / "old" / rel(snap)).read_bytes() == snap.name.encode() * 50
+
+
+def test_trim_keeps_old_files_the_newest_save_does_not_hold_unchanged(mailer, tmp_path, capsys):
+    paths, files = daily(tmp_path)
+    data = tmp_path / "repo" / "data"
+    ss.save("inayat", paths)
+    changed, unsaved = data / "inayat_snap_1110.json", data / "inayat_snap_1111.json"
+    for p in (changed, unsaved):
+        p.write_bytes(b"different bytes")
+        os.utime(p, (time.time() - 30 * DAY,) * 2)
+    assert ss.main(["trim", "inayat", *paths, "--keep-days", "18"]) == 0
+    out = capsys.readouterr().out
+    assert "kept 2 old files that save does not hold unchanged" in out
+    assert changed.exists() and unsaved.exists()
+    assert not (data / "inayat_snapshot_1110_merged.json").exists()
+
+
+def test_trim_dry_run_deletes_nothing_and_no_save_deletes_nothing(mailer, tmp_path, capsys):
+    paths, files = daily(tmp_path)
+    assert ss.main(["trim", "inayat", *paths]) == ss.NO_SAVE
+    assert all(p.exists() for p in files)
+    ss.save("inayat", paths)
+    assert ss.main(["trim", "inayat", *paths, "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "would delete 4 files" in out and "inayat_snap_1110.json" in out
+    assert all(p.exists() for p in files)
+    assert ss.main(["trim", "inayat", *paths, "--keep-days", "0"]) == 1
+
+
+def test_a_daily_file_is_known_by_the_date_in_its_name():
+    dated = ["inayat_snap_1129.json", "ev213_202611180000_202611190000_20261118_20261203.json", "review/20261110/out_1.json",
+             "Discovery_Call_Audit_13112026.xlsx", "plan_2026-12-03.pdf"]
+    undated = ["not_on_team.json", "build.py", "leads.json", "v2026.json", "inayat_meta.json", "id_123456.json"]
+    assert all(ss.DATED.search(n) for n in dated)
+    assert not any(ss.DATED.search(n) for n in undated)
