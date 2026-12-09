@@ -179,11 +179,23 @@ def tasks_line(tasks: list[dict], cut: datetime) -> str:
     return "; ".join(out)
 
 
+KIND_LINE = {
+    "sales": "TYPE: SALES lead (not a collection): the caller is selling the course. Hot = ready to buy (payment mode and date "
+             "discussed); To be counselled = interested with an objection; Connected = talked, no buying talk yet. Calls counted "
+             "from {since}.",
+    "chatfail": "TYPE: CHAT / FAILED-PAYMENT lead of a bootcamp (not a collection): the lead chatted or a payment failed; the caller "
+                "recovers the sale. Hot = payment mode and date agreed; counted from {since}.",
+}
+
+
 def header(l: dict, cut: datetime, fields: dict, tasks: list[dict] | None = None) -> str:
     fu = "; ".join(f"due {ist(f['due'])}{' (agreed on a call)' if f.get('source') == 'talk' else ''} "
                    f"({'kept' if f['kept'] else 'not kept' if f['kept'] is False else 'not due yet'})"
                    for f in l["follow_ups"]) or "none saved"
-    return (f"LEAD {l['lead_id']} · number {l['phone']} · {l['bootcamp']} · D{l['day']}\n"
+    kind = l.get("kind") or "collection"
+    first = (f"LEAD {l['lead_id']} · number {l['phone']} · {l['bootcamp']} · D{l['day']}\n" if kind == "collection" else
+             f"LEAD {l['lead_id']} · number {l['phone']} · {l['bootcamp']}\n" + KIND_LINE[kind].format(since=ist(l['assigned'])) + "\n")
+    return (first +
             f"caller {l['caller']} (TL {l['tl']}, AD {l['ad']}) · allocated {ist(l['allocated'])} · 48-hour deadline {ist(l['deadline'])} · "
             f"LSQ stage at cut {l['stage'] or l['stage_now']}\n"
             f"facts at cut {cut.astimezone(IST):%Y-%m-%d %H:%M}: dials {l['dials']} on {l['dial_days']} days · real talks (answered 120s+) "
@@ -201,6 +213,8 @@ def write(run_dir: str, leads: list[dict], cut: datetime, tx_dirs: list[str], si
     os.makedirs(out_dir, exist_ok=True)
     notes = load_notes(run_dir)
     fields = json.load(open(os.path.join(run_dir, "lead_fields.json"))) if os.path.exists(os.path.join(run_dir, "lead_fields.json")) else {}
+    from analytics.collection_daily.extra import lead_fields
+    fields = {**lead_fields(run_dir), **fields}
     tpath = os.path.join(run_dir, "tasks.json")
     tasks = json.load(open(tpath)) if os.path.exists(tpath) else None
     hists = {}

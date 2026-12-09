@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta
 
 from analytics.collection_daily import facts, morning, review
 from analytics.collection_daily.__main__ import judged_on
+from analytics.collection_daily.extra import KIND_NAMES
 from analytics.collection_reports import CSS, e, lakh, pct, write_pdf
 from analytics.collections.pool_mis import course_of, load_mis, load_students
 from analytics.collections.tags import tag_date
@@ -194,7 +195,13 @@ class TeamPDF:
         # with ``tl``: one team leader's callers only (the user, 23 Nov: one PDF per TL); money from the caller-wise MIS
         self.side, self.tl = side, tl
         self.team = TEAM_ADS[side] + (f" · TL {tl}" if tl else "")
-        self.leads = [l for l in leads if l["side"] == side and (not tl or l["tl"] == tl)]
+        # sales and chat/failed-payment leads (9 Dec 2026) get their own sections; every figure below is on collection leads
+        coll = lambda l: (l.get("kind") or "collection") == "collection"
+        mine_all = [l for l in leads if l["side"] == side and (not tl or l["tl"] == tl)]
+        self.x_leads = [l for l in mine_all if not coll(l)]
+        self.x_rows = [r for r in rows if r[0]["side"] == side and (not tl or r[0]["tl"] == tl) and not coll(r[0])]
+        leads, rows = [l for l in leads if coll(l)], [r for r in rows if coll(r[0])]
+        self.leads = [l for l in mine_all if coll(l)]
         self.by_id = {l["lead_id"]: l for l in self.leads}
         mine_rows = [r for r in rows if r[0]["side"] == side and (not tl or r[0]["tl"] == tl)]
         # this month's leads in every list; earlier months' open leads only in the last section (the user, 2 Dec 2026)
@@ -257,6 +264,7 @@ class TeamPDF:
                     "Money and the payment pipeline", "Objections and the IIT add-on", "Leads going cold, waiting list, records to fix"]
         if self.earlier_rows:
             contents.append(f"{self.before_name} leads still open")
+        contents += [KIND_NAMES[k] for k in ("chatfail", "sales") if any(l.get("kind") == k for l in self.x_leads)]
         contents.append("The day, hour by hour · on every call")
         return ('<div class="page"><div class="band"><small>Bootcamp collections · ' + e(self.team) + " · for "
                 + e(", ".join(self.ads)) + f' (AD) and the team leaders</small><h1>Call plan for {self.day:%A %d %B %Y}</h1>'
@@ -760,6 +768,12 @@ class TeamPDF:
                 + (f"<h2>Not attempted yet and still open ({len(not_tried)}): action these first</h2>" + lst if not_tried else "<p>Every fresh lead has been dialled.</p>")
                 + "</div>")
 
+    def kind_pages(self) -> list[str]:
+        from analytics.collection_daily.sales_pdf import kind_section  # it builds on this module
+        tl_of = lambda c: next(l["tl"] for l in self.x_leads if l["caller"] == c)
+        return [kind_section(k, [l for l in self.x_leads if l.get("kind") == k], [r for r in self.x_rows if r[0].get("kind") == k],
+                             self.cut, self.day, tl_of) for k in ("chatfail", "sales") if any(l.get("kind") == k for l in self.x_leads)]
+
     def body(self, banner: str = "") -> list[str]:
         """The sections after the cover and before the routine, for one team leader in a team-wise PDF."""
         def join(*parts: str) -> str:
@@ -767,7 +781,7 @@ class TeamPDF:
             return '<div class="page">' + "".join(inner) + "</div>"
         first = self.review_page().replace('<div class="page">', '<div class="page">' + banner, 1)
         return [first, self.priority(), join(self.checks(), self.overview()), self.feedback_page(), self.tracker(), self.money(),
-                join(self.objections(), self.cold_waiting_records())] + ([self.earlier()] if self.earlier_rows else [])
+                join(self.objections(), self.cold_waiting_records())] + ([self.earlier()] if self.earlier_rows else []) + self.kind_pages()
 
     def html(self) -> str:
         def join(*parts: str) -> str:  # short sections share a page
@@ -775,7 +789,7 @@ class TeamPDF:
             return '<div class="page">' + "".join(inner) + "</div>"
         pages = [self.cover(), self.review_page(), self.priority(), join(self.checks(), self.overview()), self.feedback_page(),
                  self.tracker(), self.money(), join(self.objections(), self.cold_waiting_records())] \
-            + ([self.earlier()] if self.earlier_rows else []) + [self.routine()]
+            + ([self.earlier()] if self.earlier_rows else []) + self.kind_pages() + [self.routine()]
         return (f'<!doctype html><html><head><meta charset="utf-8"><title>{e(self.team)} call plan</title>'
                 f'<style>{CSS}{EXTRA_CSS}</style></head><body>{"".join(pages)}</body></html>')
 
@@ -807,7 +821,7 @@ def load_feedback(run_dir: str) -> dict:
 def build(run_dir: str, day: date, prev_plan: str, out_dir: str, transcripts_note: str = "", side: str | None = None,
           by_tl: bool = False, teamwise: bool = False) -> list[str]:
     cut = facts.read_at(run_dir)
-    leads = [l for l in facts.collect(run_dir, cut) if not side or l["side"] == side]  # one team's run grades that team only
+    leads = [l for l in facts.collect(run_dir, cut, extras=True) if (not side or l["side"] == side) and l["side"] in TEAM_ADS]  # one team's run grades that team only
     judged = judged_on(os.path.join(run_dir, "judgements.json"), cut.astimezone(IST).date())
     rows = morning.plan(leads, judged, day, cut)
     # no earlier list (a day with no report, or a run on a fresh machine): "-" or a missing file
@@ -835,7 +849,7 @@ def build(run_dir: str, day: date, prev_plan: str, out_dir: str, transcripts_not
             write_pdf(teamwise_html(s, (leads, rows, prev, cut, day, feedback, (as_of_s, mis), students, notes), cw), path)
             paths.append(path)
             continue
-        for tl in (sorted({l["tl"] for l in leads if l["side"] == s}) if by_tl else [None]):
+        for tl in (sorted({l["tl"] for l in leads if l["side"] == s and (l.get("kind") or "collection") == "collection"}) if by_tl else [None]):
             doc = TeamPDF(s, leads, rows, prev, cut, day, feedback, (as_of_s, mis), students, notes, tl, cw).html()
             name = team.split(" (")[0] + (f" - TL {tl}" if tl else "")
             # the team PDF keeps its name; per-TL PDFs (Anmol's team, from 23 Nov) are named for the TL

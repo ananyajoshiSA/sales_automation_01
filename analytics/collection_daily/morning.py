@@ -18,6 +18,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 
 from analytics.collection_cycle import silent_since
+from analytics.collection_daily.extra import CALLING, KIND_NAMES, kind_of
 from analytics.daily_plan.workbook import F, hdr, put, title
 from integrations.timeutil import IST
 
@@ -97,9 +98,13 @@ def plan(leads: list[dict], judged: dict, day: date, cut: datetime | None = None
         rows.append((l, j, p))
     far = datetime.max.replace(tzinfo=IST)
     # earlier months' open leads after this month's (the user, 2 Dec 2026), each part in the agreed order
-    rows.sort(key=lambda r: (r[0]["caller"], bool(r[0].get("earlier")), r[2]["group"], r[2]["due"] or far, r[0]["last_real"] or far))
+    # a caller's collection leads first, then chat/failed-payment leads, then sales leads (separate sections, 9 Dec 2026)
+    rows.sort(key=lambda r: (r[0]["caller"], KIND_RANK[kind_of(r[0])], bool(r[0].get("earlier")), r[2]["group"], r[2]["due"] or far,
+                             r[0]["last_real"] or far))
     return rows
 
+
+KIND_RANK = {"collection": 0, "chatfail": 1, "sales": 2}
 
 COLS = [("#", 4), ("Priority group", 16), ("Due / when", 13), ("Number", 15), ("Lead", 16), ("Lead details", 60),
         ("IIT Pitch", 30), ("Calls so far (calls / days)", 10)]  # nothing for callers to fill: LeadSquared records every attempt (the user, 18 Nov)
@@ -115,7 +120,8 @@ def details(l: dict, j: dict, p: dict) -> str:
     deadline = hm(l["deadline"]) if l["due48"] else "done in time" if l["met48"] else "done, late"
     said = j.get("last_talk") if j.get("last_talk") not in (None, "", "—") else ""
     talk = said or (hm(l["last_real"], "%d %b") if l["last_real"] else "")  # the reader's text carries its own date
-    where = (("Community batch", f"{l['bootcamp']} · booked {l['booked_on']:%d %b}") if l.get("community")
+    where = (("Type", l["bootcamp"]) if kind_of(l) != "collection" else
+             ("Community batch", f"{l['bootcamp']} · booked {l['booked_on']:%d %b}") if l.get("community")
              else ("Bootcamp", f"{l['bootcamp']} · D{l['day']}"))
     parts = [where, ("Status", STATUS[j["status"]]), ("Why on the list", p["why"]),
              ("48-hour deadline", deadline), ("Last real talk", talk), ("Payment", j.get("payment")), ("Objection", j.get("objection"))]
@@ -138,7 +144,13 @@ def caller_sheet(wb: Workbook, caller: str, rows: list, day: date, cut: datetime
                   f"LeadSquared read {cut.astimezone(IST):%d %b %H:%M} IST.", italic=True, wrap=False)
     hdr(ws, 5, [c for c, _ in COLS], [w for _, w in COLS])
     r = 5
+    kinds = Counter(kind_of(x[0]) for x in rows)
     for i, (l, j, p) in enumerate(rows, 1):
+        k = kind_of(l)
+        if len(kinds) > 1 and (i == 1 or kind_of(rows[i - 2][0]) != k):
+            r += 1
+            put(ws, r, 1, f"{KIND_NAMES.get(k, 'Collection leads')} ({kinds[k]})" + ("" if k == "collection" else
+                          ": after the collection leads above, in the same order (follow-ups due first)."), bold=True, wrap=False)
         if l.get("earlier") and (i == 1 or not rows[i - 2][0].get("earlier")):
             r += 1
             label = " and ".join(sorted({datetime.strptime(x[0]["month"], "%Y-%m").strftime("%B") for x in rows if x[0].get("earlier")}))
@@ -153,11 +165,20 @@ def caller_sheet(wb: Workbook, caller: str, rows: list, day: date, cut: datetime
     ws.freeze_panes = "F6"
 
 
-def team_sheet(wb: Workbook, rows: list, leads: list[dict], day: date, cut: datetime, team: str) -> None:
+def team_sheet(wb: Workbook, rows: list, leads: list[dict], day: date, cut: datetime, team: str, others: Counter | None = None) -> None:
+    """The team leaders' summary; ``others`` counts the open chat/failed-payment and sales leads, which are in the
+    callers' sheets but not in these tables (a collection team's tables stay on collection leads)."""
     ws = wb.active
     ws.title = "Team summary"
-    title(ws, 1, f"Bootcamp collections — {team} — team summary for {day:%a %d %b %Y}", 13)
-    put(ws, 2, 1, "This month's bootcamp and community leads first; earlier months' open leads at the bottom of each caller's sheet. "
+    title(ws, 1, f"{'Independent Director course sales' if team == TEAMS[CALLING] else 'Bootcamp collections'} — {team} — "
+                 f"team summary for {day:%a %d %b %Y}", 13)
+    k = others or Counter()
+    put(ws, 2, 1, ("Sales leads being worked: given to the caller, dialled or due a call-back in the last 7 days, or talked to in the last 30. "
+                   if team == TEAMS[CALLING] else
+                   "This month's bootcamp and community leads first; earlier months' open leads at the bottom of each caller's sheet. "
+                   + (f"After them in the callers' sheets (not in these tables): {k['chatfail']} open chat and failed-payment leads. "
+                      if k["chatfail"] else "")
+                   + (f"Then {k['sales']} open sales leads (Sales leads section). " if k["sales"] else "")) +
                   f"LeadSquared read {cut.astimezone(IST):%d %b %H:%M} IST. Statuses read from each lead's "
                   "calls, transcripts, comments and Notes.", italic=True, wrap=False)
     title(ws, 4, "Open leads to call, by priority group (each lead counted once)")
@@ -222,7 +243,7 @@ def how_sheet(wb: Workbook) -> None:
     ws.column_dimensions["A"].width = 150
 
 
-TEAMS = {"Mayur": "Mayur's team", "Puja / Anmol": "Anmol's team"}
+TEAMS = {"Mayur": "Mayur's team", "Puja / Anmol": "Anmol's team", CALLING: "Calling team"}
 
 
 def build(leads: list[dict], judged: dict, day: date, cut: datetime, out_dir: str,
@@ -241,16 +262,22 @@ def build(leads: list[dict], judged: dict, day: date, cut: datetime, out_dir: st
         if not mine:
             continue
         wb = Workbook()
-        team_sheet(wb, mine, [l for l in leads if l["side"] == side], day, cut, team)
+        if side == CALLING:
+            team_sheet(wb, mine, [l for l in leads if l["side"] == side], day, cut, team)
+        else:  # the tables stay on collection leads; the other kinds are counted in the note
+            team_sheet(wb, [r for r in mine if kind_of(r[0]) == "collection"],
+                       [l for l in leads if l["side"] == side and kind_of(l) == "collection"], day, cut, team,
+                       Counter(kind_of(r[0]) for r in mine))
         how_sheet(wb)
         for who in sorted({l["caller"] for l, _, _ in mine}, key=lambda c: (next(l["tl"] for l, _, _ in mine if l["caller"] == c), c)):
             caller_sheet(wb, who, [r for r in mine if r[0]["caller"] == who], day, cut)
-        books.append(os.path.join(out_dir, f"Bootcamp collections call list - {caller or team} - {day:%a %d %b %Y}.xlsx"))
+        what = "Sales call list" if side == CALLING else "Bootcamp collections call list"
+        books.append(os.path.join(out_dir, f"{what} - {caller or team} - {day:%a %d %b %Y}.xlsx"))
         wb.save(books[-1])
     if caller:
         return books, None
     saved = os.path.join(out_dir, f"plan_{day.isoformat()}.json")
-    mine = {l["lead_id"]: {"caller": l["caller"], "side": l["side"], "group": p["group"], "status": j["status"], "earlier": bool(l.get("earlier")),
+    mine = {l["lead_id"]: {"caller": l["caller"], "side": l["side"], "kind": kind_of(l), "group": p["group"], "status": j["status"], "earlier": bool(l.get("earlier")),
                            "why": p["why"], "due": p["due"].isoformat() if p["due"] else None} for l, j, p in rows}
     sides = {l["side"] for l, _, _ in rows}
     kept = {}

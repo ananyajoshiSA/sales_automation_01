@@ -184,7 +184,7 @@ def team_cover(leads: list[dict], cover: dict, cut: datetime) -> None:
     day = cut.astimezone(IST).date().isoformat()
     ad_of = {l["tl"]: l["ad"] for l in leads}
     for l in leads:
-        c = cover.get(l["caller"])
+        c = cover.get(l["caller"]) if l.get("kind", "collection") == "collection" else None  # cover is for collection leads
         if c and c["from"] <= day <= c["to"]:
             l["tl"], l["ad"] = c["tl"], ad_of.get(c["tl"], l["ad"])
 
@@ -253,8 +253,10 @@ def community(run_dir: str, cut: datetime, notes: dict, member_groups: dict) -> 
     return out
 
 
-def collect(run_dir: str, cut: datetime) -> list[dict]:
-    """Every collection lead of the run's weekends and community booking months (both teams) assigned by ``cut``."""
+def collect(run_dir: str, cut: datetime, extras: bool = False) -> list[dict]:
+    """Every collection lead of the run's weekends and community booking months (both teams) assigned by ``cut``; with
+    ``extras``, also the chat/failed-payment and sales leads of ``analytics.collection_daily.extra`` (``kind`` set), which
+    only the call lists, the graders and the reports' own sections for them read."""
     from analytics.collection_daily.timelines import load_notes  # timelines reads facts' output, not the other way
     notes = load_notes(run_dir)
     out = []
@@ -279,6 +281,12 @@ def collect(run_dir: str, cut: datetime) -> list[dict]:
     if (pays := enrolments.load(run_dir)) is not None:
         enrolments.apply(out, pays, cut)
     mark_months(out, run_dir)
+    if extras:
+        from analytics.collection_daily.extra import collect as extra_leads
+        cm = collection_month(run_dir)
+        for l, acts, start in extra_leads(run_dir, cut):
+            if l["assigned"] <= cut:
+                out.append({**l, "team_of": None, "month": f"{cm:%Y-%m}" if cm else "", "earlier": False, **lead_facts(l, acts, start, cut)})
     jpath = os.path.join(run_dir, "judgements.json")
     with_agreed(out, json.load(open(jpath)) if os.path.exists(jpath) else {}, cut)
     if os.path.exists(COVER):  # git-ignored: who works under which TL while a TL is away

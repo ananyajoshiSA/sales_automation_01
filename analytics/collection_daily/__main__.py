@@ -21,7 +21,7 @@ import json
 import os
 from datetime import date, datetime
 
-from analytics.collection_daily import facts, morning, timelines
+from analytics.collection_daily import extra, facts, morning, timelines
 from integrations.timeutil import IST
 
 
@@ -58,7 +58,7 @@ def regrade(leads: list[dict], jpath: str, cut: datetime, prev: str | None) -> s
     those whose latest grade no longer fits their calls (``morning.check``)."""
     out = set()
     if prev:
-        seen = {c["id"] for l in facts.collect(prev, facts.read_at(prev)) for c in l["calls"]}
+        seen = {c["id"] for l in facts.collect(prev, facts.read_at(prev), extras=True) for c in l["calls"]}
         out |= {l["lead_id"] for l in leads if any(c["id"] not in seen and c["t"] <= cut for c in l["calls"])}
     if os.path.exists(jpath):
         judged = judged_on(jpath, cut.astimezone(IST).date())
@@ -90,14 +90,21 @@ def main(argv: list[str] | None = None) -> None:
     m.add_argument("--side", help='"Mayur" or "Puja / Anmol": one team only (its plan is written for that team)')
     a = ap.parse_args(argv)
     cut = facts.read_at(a.run_dir)  # the data's own time, not the clock: a dial after the fetch is not "missed"
-    leads = facts.collect(a.run_dir, cut)
+    leads = facts.collect(a.run_dir, cut, extras=True)
     if a.cmd == "prepare":
+        # sales and chat/failed-payment leads nobody has talked to, with no Notes, are graded without a reader
+        notes = timelines.load_notes(a.run_dir)
+        auto = {l["lead_id"]: g for l in leads if (g := extra.auto_grade(l, bool(notes.get(l["lead_id"]))))}
+        os.makedirs(os.path.join(a.run_dir, "grade"), exist_ok=True)
+        json.dump(auto, open(os.path.join(a.run_dir, "grade", "out_auto.json"), "w"), indent=1)
+        print(f"{len(auto)} sales and chat/failed-payment leads graded without a reader (no real talk, no Notes)")
+        read = [l for l in leads if l["lead_id"] not in auto]
         tx = os.path.join(a.run_dir, "transcripts")
         older = sorted(glob.glob("data/**/transcripts", recursive=True), key=os.path.getmtime, reverse=True)
         tx_dirs = [tx] + [d for d in older if os.path.abspath(d) != os.path.abspath(tx)]
         if not a.no_fetch:
             timelines.fetch_lead_fields(a.run_dir, [l.get("tag") for l in leads])
-            print("tasks read for %d leads" % timelines.fetch_tasks(a.run_dir, sorted({l["lead_id"] for l in leads
+            print("tasks read for %d leads" % timelines.fetch_tasks(a.run_dir, sorted({l["lead_id"] for l in read
                                                                                    if not l["enrolled"] and not l["dropped"]})))
             # every number with a real talk that no saved transcript covers, read again unless already read after the data
             todo = timelines.without_transcript(leads, tx_dirs, cut)
@@ -105,8 +112,8 @@ def main(argv: list[str] | None = None) -> None:
         since = datetime.fromisoformat(a.since).replace(tzinfo=IST) if a.since else None
         jpath = os.path.join(a.run_dir, "judgements.json")
         graded = set(json.load(open(jpath))) if os.path.exists(jpath) else set()
-        always = ({l["lead_id"] for l in leads} - graded) | regrade(leads, jpath, cut, a.prev)
-        index = timelines.write(a.run_dir, leads, cut, tx_dirs, since, always=always)
+        always = ({l["lead_id"] for l in read} - graded) | regrade(read, jpath, cut, a.prev)
+        index = timelines.write(a.run_dir, read, cut, tx_dirs, since, always=always)
         print(f"{len(index)} timelines in {a.run_dir}/tl")
     elif a.cmd == "merge":
         added, missing = merge(a.run_dir, a.day, leads)

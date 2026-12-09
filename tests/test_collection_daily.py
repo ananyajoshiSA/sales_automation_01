@@ -433,7 +433,7 @@ def test_refresh_regrades_late_synced_calls_and_grades_that_no_longer_fit(tmp_pa
     late = {"id": "c2", **call("2026-12-07 11:09", dur=883)}
     old_calls = {"1": [{"id": "c1", **call("2026-12-06 10:00", answered=False)}], "2": [{"id": "c3", **call("2026-12-06 10:00")}]}
     monkeypatch.setattr(cli.facts, "read_at", lambda d: ist("2026-12-07 13:29"))
-    monkeypatch.setattr(cli.facts, "collect", lambda d, cut: [open_lead(k, calls=v) for k, v in old_calls.items()])
+    monkeypatch.setattr(cli.facts, "collect", lambda d, cut, extras=False: [open_lead(k, calls=v) for k, v in old_calls.items()])
     p = tmp_path / "j.json"
     p.write_text(json.dumps({"1": {"2026-12-07": {"status": "notconnected"}}, "2": {"2026-12-07": {"status": "hot"}}}))
     now = [open_lead("1", real=1, calls=old_calls["1"] + [late]), open_lead("2", calls=old_calls["2"])]

@@ -210,6 +210,32 @@ The user, 9 Dec 2026: Aditya Chugh's team (Dheeraj, Rahul, Shweta, Chandana, Mim
 failed-payment leads; Nancy Bajaj's team (Yashika, Nikita, Ankita, Akanksha Anand, Ekta Dixit, Arpita) does
 collections and sales. The TL PDFs follow this roster (`PUJA_TLS` in `analytics/collection_scorecard.py`), then the
 LeadSquared sub-group for anyone not on it. The calling team (LeadSquared group "ID ANMOL": Dibya Shankar Jha,
-Deepak Kumar Singh, Ritik Pathak, Nirbhay, Vijay Verma) sells the Independent Director course only and gets the
-sales morning report (`docs/daily_plan.md`, `--team "ID ANMOL" --leader "Anmol Gakhar"`). Dibya's open collection
-leads stay in Shivam Sharma's report (`cover.json`) until they are reassigned.
+Deepak Kumar Singh, Ritik Pathak, Nirbhay, Vijay Verma) sells the Independent Director course only. Dibya's open
+collection leads stay in Shivam Sharma's report (`cover.json`) until they are reassigned.
+
+### Chat and failed-payment leads, sales leads, the calling team's report
+
+The user, 9 Dec 2026: the calling team's report is "like the collection report", with a caller-wise list and the Hot
+and warm leads' status; Nancy's report has separate sections for collection and sales; Aditya's and Shivam's carry the
+chat and failed-payment leads (the sheet in `CHATFAIL_SHEET_ID`, the same leads marked `chatfail` in LeadSquared's
+Company field). `analytics/collection_daily/extra.py` builds them in the collection lead's shape with a `kind`:
+
+- `chatfail`: each sheet row joined to its LeadSquared lead by phone, under the LeadSquared owner (or the sheet's
+  Assigned Owner when the owner is outside Anmol's team), counted from the sheet's date; done on Course Enrolled or the
+  sheet's Recovered, closed on a lost stage or the sheet's Drop.
+- `sales`: open leads owned by the calling team (Independent Director course only; leads of other courses are counted
+  in the PDF's data note, not listed) and by Nancy's team, that are being worked: given to the caller, dialled or due a
+  call-back in the last 7 days, or talked to in the last 30. Calls count from 30 days back.
+
+Fetch: `python scripts/fetch_extra_leads.py <run_dir>`, then `scripts/fetch_lead_histories.py <run_dir>/extra/ids.json
+<run_dir>/extra/hist.jsonl`, and add `extra/ids.json` to the Notes fetch. `facts.collect(..., extras=True)` adds them;
+without it (the where-to-act report, the trend pages) only collection leads are read, so no collection figure changes.
+`prepare` grades the ones nobody has talked to, with no Notes, without a reader (Not connected, or Call-back requested
+when a call-back is saved: `grade/out_auto.json`); the rest get timelines with a TYPE line for the readers. The call
+lists put each caller's collection leads first, then chat/failed-payment, then sales leads, each under its own heading;
+the team summary's tables stay on collection leads. Each collection PDF ends with a page per kind (caller-wise list,
+Hot and warm leads). The calling team gets `Sales call list - Calling team` (from `morning`) and its PDF:
+
+    python -m analytics.collection_daily.sales_pdf <run_dir> <day> <previous plan.json> <out_dir> ["transcripts note"]
+
+Its caller feedback is read from `feedback/calling/out*.json` (a caller can be in a collection team as well).
