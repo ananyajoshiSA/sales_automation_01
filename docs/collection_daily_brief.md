@@ -55,6 +55,15 @@ the lead said but no answered call is near it and the channel is not stated, tak
   Write "Not pitched" when no call, transcript, comment or Note mentions it.
 - `next` — ≤ 15 words: the next step for the caller ("Call Wed 11:00 to collect Bajaj documents").
 
+## Sales and chat/failed-payment leads (from 9 Dec 2026)
+A timeline whose header has a TYPE line is not a collection lead. A SALES lead: the caller is selling a course. A CHAT /
+FAILED-PAYMENT lead: the lead chatted about a bootcamp or a payment failed, and the caller recovers the sale. Use the
+same statuses, read as a sale: `hot` = ready to buy, payment mode and date discussed (or a link sent and promised);
+`counsel` = interested, with an objection to work on (price, time, relevance, family); `connected` = a real talk, no
+buying talk yet; `callback` = a short pick-up asking to be called later; `cold` = refused, not interested, wrong
+course, or silent a week despite calls. `payment` = how and when the lead will pay, if said. `iit_pitch` = "Not
+discussed" unless the IIT add-on came up. `next` = the next sales step ("Call Thu 11:00, send the fee link").
+
 ## Wording
 Transcripts have no speaker labels: never write "the lead said" or "the caller said"; write what the call was about.
 Ignore garbled machine text. No names or personal details (addresses, ID numbers, family, health) in any field. Never
