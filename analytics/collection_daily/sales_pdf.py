@@ -50,9 +50,9 @@ def callerwise(rows: list[tuple], leads: list[dict], day: date, yday: date, tl_o
         tot.update(dict(zip(range(len(vals)), vals)))
         out.append([e(c), e(tl_of(c))] + [str(v or "") for v in vals])
     out.append(["<b>Total</b>", ""] + [f"<b>{tot[i] or ''}</b>" for i in range(len(STATUS_COLS) + 7)])
-    head = ([("Caller", "14%"), ("TL", "11%"), (f"Dials {yday:%a}", "6%"), ("Real talks", "6%"), ("Talk min", "6%"), ("Open leads", "6%")]
-            + [(morning.STATUS[k].split(" –")[0], "6.2%") for k in STATUS_COLS] + [("Follow-ups today", "6%"), ("New: 48 h clock", "6%"),
-                                                                                    (f"Enrolled {yday:%a}", "5%")])
+    head = ([("Caller", "12%"), ("TL", "10%"), (f"Dials {yday:%a}", "5%"), ("Real talks", "5%"), ("Talk min", "5%"), ("Open leads", "5%")]
+            + [(morning.STATUS[k].split(" –")[0], "5.5%") for k in STATUS_COLS] + [("Follow-ups today", "5%"), ("New: 48 h clock", "5%"),
+                                                                                    (f"Enrolled {yday:%a}", "5%")])  # 90% in all
     return table(head, out, {i: "n" for i in range(2, 15)})
 
 
