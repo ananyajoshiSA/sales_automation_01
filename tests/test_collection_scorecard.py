@@ -111,3 +111,15 @@ def test_workbook_has_every_sheet_and_lists_the_pending_lead(tmp_path):
     assert out["pipeline"] == 1 and out["second_chance"] == 1
     assert wb["Second chance"]["D3"].value == "Asha Rao" and wb["Second chance"]["E3"].value == "Desk"
     assert "24 Oct 2026, 11:30 IST" in wb["Summary"]["A1"].value
+
+
+def test_anmols_callers_follow_the_roster_before_the_sub_group():
+    side = "Team Puja Malik (DSV+Women AI)"
+    h = hierarchy({"Akanksha Anand": ["Team Women AI", "DSV - UK (Aditya)", side],   # in two sub-groups: the roster says Nancy
+                   "Chandana Shivanand": ["DSV - UK (Aditya)", side],
+                   "Kumar Sambhavam Pandey": ["DSV-Domestic-(Shivam Sharma)", side],
+                   "Unlisted Caller": ["DSV - UK (Aditya)", side],                     # not on the roster: the sub-group
+                   "Nobody Known": [side]})
+    assert h["Akanksha Anand"][2] == "Nancy Bajaj"
+    assert h["Chandana Shivanand"][2] == "Aditya Chugh" and h["Kumar Sambhavam Pandey"][2] == "Shivam Sharma"
+    assert h["Unlisted Caller"][2] == "Aditya Chugh" and h["Nobody Known"][2] == "Not known"

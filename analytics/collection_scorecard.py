@@ -41,6 +41,13 @@ MAYUR_TLS = {
     "Ayush Srivastava": ("Ayush Srivastava", "Aisha Sami", "Himanshi"),
     "Prawal Singh": ("Prawal Singh",),
 }
+# Puja's side by the roster the user gave on 9 Dec 2026 (Aditya's and Shivam's teams: collections, plus the bootcamps'
+# chat and failed-payment leads; Nancy's team: collections and sales). Anyone not listed falls back to the sub-group.
+PUJA_TLS = {
+    "Aditya Chugh": ("Aditya Chugh", "Dheeraj Rawat", "Rahul Kumar", "Shweta Pal", "Chandana Shivanand", "Mimansa Chandra"),
+    "Shivam Sharma": ("Shivam Sharma", "Anurita Shukla", "Aleena Khan", "Abhinav Lorenzo", "Mayank", "Kumar Sambhavam Pandey"),
+    "Nancy Bajaj": ("Nancy Bajaj", "Yashika Bajpai", "Nikita Agarwal", "Ankita Srivastava", "Akanksha Anand", "Ekta Dixit", "Arpita"),
+}
 PUJA_GROUP_TL = {"Team Women AI": "Nancy Bajaj", "DSV - UK (Aditya)": "Aditya Chugh",
                  "DSV-Domestic-(Shivam Sharma)": "Shivam Sharma"}
 AD_OF_TL = {"Sonal Tripathi": "Sahil Arora", "Anjali Srivastava": "Raunak Mandilwar", "Ayush Srivastava": "Sahil Arora",
@@ -72,7 +79,8 @@ def hierarchy(member_groups: dict[str, list[str]]) -> dict[str, tuple[str, str, 
             out[name] = (side, name, "(AD)")
             continue
         tl = next((t for t, cs in MAYUR_TLS.items() if name in cs), None) if side == "Mayur" else \
-            (name if name in PUJA_GROUP_TL.values() else next((PUJA_GROUP_TL[g] for g in groups if g in PUJA_GROUP_TL), None))
+            (next((t for t, cs in PUJA_TLS.items() if name in cs), None)
+             or next((PUJA_GROUP_TL[g] for g in groups if g in PUJA_GROUP_TL), None))
         out[name] = (side, AD_OF_TL.get(tl, UNKNOWN), tl or UNKNOWN)
     return out
 

@@ -203,3 +203,13 @@ lead ids of those months, from `analytics.community_cycle.sheet_rows`), fetch th
 `scripts/fetch_lead_histories.py $D/community/ids.json $D/community/hist.jsonl`, and add `$D/community/ids.json` to
 the Notes fetch. A community lead counts from its booking date; its money is the community sheet's own.
 
+## Anmol's team structure (9 Dec 2026)
+
+The user, 9 Dec 2026: Aditya Chugh's team (Dheeraj, Rahul, Shweta, Chandana, Mimansa) and Shivam Sharma's team
+(Anurita, Aleena, Abhinav, Mayank, Kumar Sambhavam Pandey) do collections and call the bootcamps' chat and
+failed-payment leads; Nancy Bajaj's team (Yashika, Nikita, Ankita, Akanksha Anand, Ekta Dixit, Arpita) does
+collections and sales. The TL PDFs follow this roster (`PUJA_TLS` in `analytics/collection_scorecard.py`), then the
+LeadSquared sub-group for anyone not on it. The calling team (LeadSquared group "ID ANMOL": Dibya Shankar Jha,
+Deepak Kumar Singh, Ritik Pathak, Nirbhay, Vijay Verma) sells the Independent Director course only and gets the
+sales morning report (`docs/daily_plan.md`, `--team "ID ANMOL" --leader "Anmol Gakhar"`). Dibya's open collection
+leads stay in Shivam Sharma's report (`cover.json`) until they are reassigned.
