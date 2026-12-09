@@ -751,7 +751,7 @@ class Management:
                 + '<p class="muted">'
                 + (f'{len(rest)} more {self.before:%B} bootcamps have {sum(b["open"] for b in rest)} leads and '
                    f'{lakh(sum(b["open_rs"] for b in rest))} still to collect. ' if rest else "")
-                + "These leads are at the end of each team leader's report and the bottom of each caller's Excel list, money due today first. "
+                + "These leads are at the end of each team leader's report, money due today first. "
                   "Balances from the pool sheet and the community sheet.</p>")
 
     def html(self, checked: str = "") -> str:

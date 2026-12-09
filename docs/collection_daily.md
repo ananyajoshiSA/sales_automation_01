@@ -203,6 +203,11 @@ lead ids of those months, from `analytics.community_cycle.sheet_rows`), fetch th
 `scripts/fetch_lead_histories.py $D/community/ids.json $D/community/hist.jsonl`, and add `$D/community/ids.json` to
 the Notes fetch. A community lead counts from its booking date; its money is the community sheet's own.
 
+## No Excel files from 10 Dec 2026
+
+The user, 9 Dec 2026: no xlsx files from 10 Dec. Run `morning` with `--no-xlsx`: it writes only the day's plan
+(`plan_<day>.json`, which the next day's review reads), no call-list workbooks; send PDFs only.
+
 ## Anmol's team structure (9 Dec 2026)
 
 The user, 9 Dec 2026: Aditya Chugh's team (Dheeraj, Rahul, Shweta, Chandana, Mimansa) and Shivam Sharma's team
@@ -234,7 +239,7 @@ without it (the where-to-act report, the trend pages) only collection leads are 
 when a call-back is saved: `grade/out_auto.json`); the rest get timelines with a TYPE line for the readers. The call
 lists put each caller's collection leads first, then chat/failed-payment, then sales leads, each under its own heading;
 the team summary's tables stay on collection leads. Each collection PDF ends with a page per kind (caller-wise list,
-Hot and warm leads). The calling team gets `Sales call list - Calling team` (from `morning`) and its PDF:
+Hot and warm leads). The calling team gets its PDF:
 
     python -m analytics.collection_daily.sales_pdf <run_dir> <day> <previous plan.json> <out_dir> ["transcripts note"]
 

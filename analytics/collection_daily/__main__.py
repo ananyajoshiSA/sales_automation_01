@@ -10,7 +10,7 @@ scripts/fetch_lead_notes.py. Steps:
 
     python -m analytics.collection_daily prepare <run_dir> [--since YYYY-MM-DDTHH:MM] [--no-fetch] [--prev <previous run_dir>]
     python -m analytics.collection_daily merge <run_dir> <date YYYY-MM-DD>
-    python -m analytics.collection_daily morning <run_dir> <day YYYY-MM-DD> <out_dir> [--caller "Name"]
+    python -m analytics.collection_daily morning <run_dir> <day YYYY-MM-DD> <out_dir> [--caller "Name"] [--no-xlsx]
 """
 
 from __future__ import annotations
@@ -87,6 +87,7 @@ def main(argv: list[str] | None = None) -> None:
     m.add_argument("day")
     m.add_argument("out_dir")
     m.add_argument("--caller", help="one caller's sheet alone (a sample; the day's plan is not written)")
+    m.add_argument("--no-xlsx", action="store_true", help="write the day's plan only, no call-list workbooks")
     m.add_argument("--side", help='"Mayur" or "Puja / Anmol": one team only (its plan is written for that team)')
     a = ap.parse_args(argv)
     cut = facts.read_at(a.run_dir)  # the data's own time, not the clock: a dial after the fetch is not "missed"
@@ -123,7 +124,7 @@ def main(argv: list[str] | None = None) -> None:
         if a.side:
             leads = [l for l in leads if l["side"] == a.side]
         books, saved = morning.build(leads, judged_on(os.path.join(a.run_dir, "judgements.json"), cut.astimezone(IST).date()),
-                                     day, cut, a.out_dir, a.caller)
+                                     day, cut, a.out_dir, a.caller, xlsx=not a.no_xlsx)
         print("\n".join(books + ([saved] if saved else [])))
 
 

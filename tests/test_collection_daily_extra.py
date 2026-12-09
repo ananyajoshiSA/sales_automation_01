@@ -107,3 +107,9 @@ def test_the_calling_team_pdf_and_a_kind_section_render():
     assert "Hot and warm leads" in doc and "Will pay tomorrow" in doc and "5 open leads of other courses" in doc
     sec = kind_section("sales", [l], rows, ist("2026-12-10 07:00"), date(2026, 12, 10), lambda c: "Anmol Gakhar")
     assert "Sales leads" in sec and "1 dials, 1 real talks" in sec and "Ritik Pathak" in sec
+
+
+def test_without_xlsx_only_the_plan_is_written(tmp_path):
+    books, saved = morning.build([open_lead("1")], {"1": {"status": "hot"}}, date(2026, 12, 10), ist("2026-12-10 07:00"), str(tmp_path),
+                                 xlsx=False)
+    assert books == [] and os.listdir(tmp_path) == ["plan_2026-12-10.json"] and "1" in json.load(open(saved))["leads"]

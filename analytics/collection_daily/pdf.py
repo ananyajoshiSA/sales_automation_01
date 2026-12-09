@@ -1,7 +1,7 @@
 """The daily team PDF for the AD and team leaders of one bootcamp collection team (Mayur's or Anmol's): the previous
 day's review, the priority leads and checks for today, each caller's feedback, the 48-hour tracker, money against the
 85% target, the payment pipeline, objections and the IIT add-on, leads going cold, records to fix, and the day's
-routine. Layout agreed with the user on 19 Nov 2026 from the sales team's call-plan PDF; callers keep the Excel.
+routine. Layout agreed with the user on 19 Nov 2026 from the sales team's call-plan PDF. No Excel call list from 10 Dec 2026 (the user).
 
 Inputs: a run folder (facts, judgements), the previous day's plan (``plan_<day>.json`` from the morning build), the
 caller feedback the readers wrote (``<run_dir>/feedback/out*.json``, see docs/collection_feedback_brief.md) and the
@@ -269,7 +269,7 @@ class TeamPDF:
         return ('<div class="page"><div class="band"><small>Bootcamp collections · ' + e(self.team) + " · for "
                 + e(", ".join(self.ads)) + f' (AD) and the team leaders</small><h1>Call plan for {self.day:%A %d %B %Y}</h1>'
                 f'<p>A review of {self.yday:%A} first, then today\'s priority leads and checks, each caller\'s feedback, the 48-hour '
-                'tracker, money against the target, and the routine. Callers work from the Excel call list.</p></div>'
+                'tracker, money against the target, and the routine.</p></div>'
                 '<div class="tiles6">' + "".join(f'<div class="tile"><b>{e(a)}</b><span>{e(b)}</span></div>' for a, b in tiles) + "</div>"
                 + (self.act_today() + '<p class="muted">Then: ' + " · ".join(e(c) for c in contents) + ".</p>" if self.tl else
                    "<h2>Contents</h2><ol>" + "".join(f"<li>{e(c)}</li>" for c in contents) + "</ol>")
@@ -712,7 +712,7 @@ class TeamPDF:
         total = sum(self.balance(r[0]) or 0 for r in self.earlier_rows)
         return (f'<div class="page"><h1>{e(self.before_name)} leads still open ({len(self.earlier_rows)}) · {rs(total)} to collect</h1>'
                 f'<p class="muted">Leads of the pool sheet\'s {e(self.before_name)} bootcamps and {e(self.before_name)} community bookings that have '
-                f'not paid in full or dropped. They stay on each caller\'s Excel list, below the {e(self.now_name)} leads. Money due today comes first.</p>'
+                f'not paid in full or dropped, called after the {e(self.now_name)} leads. Money due today comes first.</p>'
                 + table([("#", "3%"), ("Lead", "25%"), ("Balance", "9%"), ("Status", "11%"), ("Payment plan · last talk", "30%"), ("Do today", "22%")],
                         rows, {2: "n"}) + "</div>")
 

@@ -247,9 +247,10 @@ TEAMS = {"Mayur": "Mayur's team", "Puja / Anmol": "Anmol's team", CALLING: "Call
 
 
 def build(leads: list[dict], judged: dict, day: date, cut: datetime, out_dir: str,
-          caller: str | None = None) -> tuple[list[str], str | None]:
+          caller: str | None = None, xlsx: bool = True) -> tuple[list[str], str | None]:
     """One workbook per collection team (Mayur's, Anmol's) and the plan of both for the evening update; with ``caller``,
-    one workbook for that caller alone and no plan (a sample, which must not replace the day's plan)."""
+    one workbook for that caller alone and no plan (a sample, which must not replace the day's plan). Without ``xlsx``
+    (the user, 9 Dec 2026: no Excel files from 10 Dec) only the plan is written, which the next day's review reads."""
     if caller:
         leads = [l for l in leads if l["caller"] == caller]
         if not leads:
@@ -259,7 +260,7 @@ def build(leads: list[dict], judged: dict, day: date, cut: datetime, out_dir: st
     books = []
     for side, team in TEAMS.items():
         mine = [r for r in rows if r[0]["side"] == side]
-        if not mine:
+        if not mine or not xlsx:
             continue
         wb = Workbook()
         if side == CALLING:

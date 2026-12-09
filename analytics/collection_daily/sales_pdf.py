@@ -29,7 +29,6 @@ from integrations.timeutil import IST
 
 WARM = ("counsel", "connected")
 STATUS_COLS = ("hot", "counsel", "callback", "connected", "notconnected", "cold")
-HOT_ROWS = 60  # longer lists stay in the Excel call list
 
 
 def status_cell(j: dict) -> str:
@@ -57,13 +56,13 @@ def callerwise(rows: list[tuple], leads: list[dict], day: date, yday: date, tl_o
     return table(head, out, {i: "n" for i in range(2, 15)})
 
 
-def hot_warm(rows: list[tuple], day: date, cap: int = HOT_ROWS) -> tuple[str, int]:
+def hot_warm(rows: list[tuple], day: date) -> tuple[str, int]:
     """Hot first, then To be counselled and Connected, each by the most recent talk; returns (table, how many)."""
     far = datetime.min.replace(tzinfo=IST)
     rank = {"hot": 0, "counsel": 1, "connected": 2}
     sel = sorted([r for r in rows if r[1]["status"] in rank], key=lambda r: (rank[r[1]["status"]], -(r[0]["last_real"] or far).timestamp()))
     body = []
-    for i, (l, j, p) in enumerate(sel[:cap], 1):
+    for i, (l, j, p) in enumerate(sel, 1):
         d = promised(j.get("payment"), day.year)
         due = (f'<b>{p["due"].astimezone(IST):%a %H:%M}</b> · ' if p.get("due") else "") + (
             f'pays {d:%d %b}' + (" (overdue)" if d < day else "") if d else "")
@@ -96,8 +95,7 @@ def kind_section(kind: str, leads: list[dict], rows: list[tuple], cut: datetime,
             + "<h2>Caller-wise</h2>" + callerwise(rows, leads, day, yday, tl_of)
             + f"<h2>Hot and warm leads ({n_hot})</h2>"
             + ('<p class="muted">Hot = ready to pay (payment mode and date discussed). Warm = To be counselled (interested, with an objection) '
-               'or Connected (talked, payment not discussed yet).' + (f" The first {HOT_ROWS} are shown; the rest are in the call list." if n_hot > HOT_ROWS else "")
-               + "</p>")
+               'or Connected (talked, payment not discussed yet).</p>')
             + (t if n_hot else "<p>None yet.</p>") + "</div>")
 
 
@@ -145,7 +143,7 @@ class CallingPDF:
         return ('<div class="page"><div class="band"><small>Independent Director course sales · Calling team · for '
                 f'{e(CALLING_LEAD)}</small><h1>Call plan for {self.day:%A %d %B %Y}</h1>'
                 f'<p>Today\'s leads to act on first, then each caller\'s numbers and open leads, the Hot and warm leads\' status, feedback for '
-                'each caller and the 48-hour tracker of new leads. Callers work from the Excel call list.</p></div>'
+                'each caller and the 48-hour tracker of new leads.</p></div>'
                 '<div class="tiles6">' + "".join(f'<div class="tile"><b>{e(a)}</b><span>{e(b)}</span></div>' for a, b in tiles) + "</div>"
                 + f'<h2>1 · Will pay today or already overdue ({len(pay)})</h2>' + (t2 if pay else "<p>None today.</p>")
                 + f'<h2>2 · Call-backs fixed for today ({len(booked)})</h2>' + (t1 if booked else "<p>None booked.</p>")
@@ -184,7 +182,7 @@ class CallingPDF:
         return ('<div class="page"><h1>3. Hot and warm leads\' status</h1>'
                 '<p class="muted">Hot = ready to pay (payment mode and date discussed). Warm = To be counselled (interested, with an objection) '
                 'or Connected (talked, payment not discussed yet). Hot first, then the most recent talk.'
-                + (f" The first {HOT_ROWS} are shown; the rest are in the call list." if n > HOT_ROWS else "") + "</p>"
+                + "</p>"
                 + (t if n else "<p>No Hot or warm leads yet.</p>") + "</div>")
 
     def feedback_page(self) -> str:
