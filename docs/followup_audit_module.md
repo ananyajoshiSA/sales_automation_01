@@ -91,8 +91,8 @@ admission gate. Avoid the Elite job times (07:15, 13:45, 16:45, 21:20 IST) and r
   read around and named in the row's note.
 - Credit: the callers on the call records, in order. The tagger (above) only decides whose calls are scored; a call with
   no caller is "Unverified".
-- Scores are computed by code from the reader's five subscores, as in the discovery audit: H from 6.5 (the prompt's
-  relaxed rule), a strict column and the PDF's score out of 10 from 7.0.
+- Scores are computed by code from the reader's five subscores, as in the discovery audit: High from 6.0, Medium 4.5
+  to 5.9, Low below 4.5 (relaxed rule, lines set 9 Dec 2026), a strict column and the PDF's score out of 10 from 7.0.
 - IIT pitch (`iit_pitch`, code in `analytics/discovery_audit_module/iit.py`): the counsellor must say "iHUB IIT
   Roorkee" every time. The reader lists each mention without iHUB (exact words, checked like every quote; the call;
   what to say instead), and IIT Compliance must agree (one such mention = Non-Compliant). The lead PDF shows it under
@@ -100,9 +100,9 @@ admission gate. Avoid the Elite job times (07:15, 13:45, 16:45, 21:20 IST) and r
   IIT pitch column, and the team leaders' line names who did not pitch it or pitched it wrongly.
 - Every quote must match the transcripts word for word (`check`); every compliance decision gets a second reading,
   which ignores the background section.
-- Discovery audit column: that audit's H/M/L for the lead (latest on or before the move), read from `--discovery`
+- Discovery audit column: that audit's High/Medium/Low for the lead (latest on or before the move), read from `--discovery`
   (default `data/discovery_audit`; on another machine load that team's Drive save into a spare folder first).
 - 7-day outcome: each fetch checks the leads audited 7 days earlier for a first-time Course Enrolled since their move
-  and lists them by H/M/L.
+  and lists them by High/Medium/Low.
 - Lead details stay in `data/followup_audit/` (git-ignored); the per-caller trend history is
   `data/followup_audit/history.jsonl`. Reports go to `/mnt/project-files/reports/followup_audit/<run>/`.
