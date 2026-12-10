@@ -103,7 +103,9 @@ def against_morning(m, out_dir: str) -> tuple[int, list[str]]:
 
     plan = os.path.join(out_dir, f"plan_{m.day.isoformat()}.json")
     if os.path.exists(plan):
-        leads = {k: v for k, v in json.load(open(plan))["leads"].items() if v["side"] == m.side}
+        # the plan also holds sales and chat/failed-payment leads (9 Dec 2026), which this report does not cover
+        leads = {k: v for k, v in json.load(open(plan))["leads"].items()
+                 if v["side"] == m.side and v.get("kind", "collection") == "collection"}
         # the plan file is keyed by lead: a person who is both a bootcamp and a community lead is one entry there
         rows = {l["lead_id"]: j for l, j, _ in m.rows}
         same("open leads in the morning plan", len(rows) + len(m.moved), len(leads))
