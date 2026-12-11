@@ -243,4 +243,6 @@ Hot and warm leads). The calling team gets its PDF:
 
     python -m analytics.collection_daily.sales_pdf <run_dir> <day> <previous plan.json> <out_dir> ["transcripts note"]
 
-Its caller feedback is read from `feedback/calling/out*.json` (a caller can be in a collection team as well).
+Its caller feedback is read from `feedback/calling/out*.json` (a caller can be in a collection team as well). Every lead
+list in it (will pay today, call-backs for today, follow-ups not called, Hot and warm leads, the 48-hour tracker) is
+grouped by caller, a heading row per caller with the count (the user, 11 Dec 2026).

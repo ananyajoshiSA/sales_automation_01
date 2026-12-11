@@ -35,6 +35,22 @@ def status_cell(j: dict) -> str:
     return e(morning.STATUS[j["status"]])
 
 
+def lead_only(l: dict) -> str:
+    """The lead, for a list already grouped under its caller."""
+    return f'<b>{e(l["name"] or "—")}</b> <span class="ph">{e(l["phone"])}</span><br><span class="muted">{e(l["bootcamp"])}</span>'
+
+
+def per_caller(items: list, cells, caller=lambda r: r[0]["caller"]) -> list:
+    """Table rows grouped by caller (the user, 11 Dec 2026: the calling team's lists caller-wise): a heading row per
+    caller with how many leads, then that caller's rows in the order given."""
+    out = []
+    for c in sorted({caller(r) for r in items}):
+        mine = [r for r in items if caller(r) == c]
+        out.append(("grp", f"{c} ({len(mine)})"))
+        out += [cells(r) for r in mine]
+    return out
+
+
 def callerwise(rows: list[tuple], leads: list[dict], day: date, yday: date, tl_of) -> str:
     """One row per caller: yesterday's work on these leads, then today's open leads by status."""
     stats = review.day_stats(leads, yday)
@@ -56,18 +72,23 @@ def callerwise(rows: list[tuple], leads: list[dict], day: date, yday: date, tl_o
     return table(head, out, {i: "n" for i in range(2, 15)})
 
 
-def hot_warm(rows: list[tuple], day: date) -> tuple[str, int]:
-    """Hot first, then To be counselled and Connected, each by the most recent talk; returns (table, how many)."""
+def hot_warm(rows: list[tuple], day: date, by_caller: bool = False) -> tuple[str, int]:
+    """Hot first, then To be counselled and Connected, each by the most recent talk (under each caller with
+    ``by_caller``); returns (table, how many)."""
     far = datetime.min.replace(tzinfo=IST)
     rank = {"hot": 0, "counsel": 1, "connected": 2}
     sel = sorted([r for r in rows if r[1]["status"] in rank], key=lambda r: (rank[r[1]["status"]], -(r[0]["last_real"] or far).timestamp()))
-    body = []
-    for i, (l, j, p) in enumerate(sel, 1):
+    def cells(i: int, l: dict, j: dict, p: dict) -> list:
         d = promised(j.get("payment"), day.year)
         due = (f'<b>{p["due"].astimezone(IST):%a %H:%M}</b> · ' if p.get("due") else "") + (
             f'pays {d:%d %b}' + (" (overdue)" if d < day else "") if d else "")
-        body.append([str(i), lead_cell(l), status_cell(j), e(j.get("last_talk") or "—"), e(j.get("payment") or "—"),
-                     due or "—", e(j.get("next") or "—")])
+        return [str(i), (lead_only if by_caller else lead_cell)(l), status_cell(j), e(j.get("last_talk") or "—"), e(j.get("payment") or "—"),
+                due or "—", e(j.get("next") or "—")]
+    if by_caller:
+        n = iter(range(1, len(sel) + 1))
+        body = per_caller(sel, lambda r: cells(next(n), *r))
+    else:
+        body = [cells(i, *r) for i, r in enumerate(sel, 1)]
     t = table([("#", "3%"), ("Lead", "22%"), ("Status", "9%"), ("Last talk", "26%"), ("Payment", "13%"), ("When", "9%"), ("Next step", "18%")], body)
     return t, len(sel)
 
@@ -135,15 +156,16 @@ class CallingPDF:
         booked = sorted([r for r in self.rows if r[2]["group"] == 1 and r[2]["due"]], key=lambda r: r[2]["due"])
         pay = [r for r in self.rows if r[1]["status"] in ("hot", "counsel") and (d := promised(r[1].get("payment"), self.day.year)) and d <= self.day]
         t1 = table([("Time", "8%"), ("Lead", "27%"), ("Status", "13%"), ("Last talk", "32%"), ("Do today", "20%")],
-                   [[f'<b>{p["due"].astimezone(IST):%H:%M}</b>', lead_cell(l), status_cell(j), e(j.get("last_talk") or "—"), e(j.get("next") or "—")]
-                    for l, j, p in booked])
+                   per_caller(booked, lambda r: [f'<b>{r[2]["due"].astimezone(IST):%H:%M}</b>', lead_only(r[0]), status_cell(r[1]),
+                                                 e(r[1].get("last_talk") or "—"), e(r[1].get("next") or "—")]))
         t2 = table([("Lead", "27%"), ("Payment plan", "28%"), ("Last talk", "25%"), ("Do today", "20%")],
-                   [[lead_cell(l), e(j.get("payment") or "—"), e(j.get("last_talk") or "—"), e(j.get("next") or "—")] for l, j, p in pay])
+                   per_caller(pay, lambda r: [lead_only(r[0]), e(r[1].get("payment") or "—"), e(r[1].get("last_talk") or "—"),
+                                              e(r[1].get("next") or "—")]))
         other = sum(self.other.values())
         return ('<div class="page"><div class="band"><small>Independent Director course sales · Calling team · for '
                 f'{e(CALLING_LEAD)}</small><h1>Call plan for {self.day:%A %d %B %Y}</h1>'
                 f'<p>Today\'s leads to act on first, then each caller\'s numbers and open leads, the Hot and warm leads\' status, feedback for '
-                'each caller and the 48-hour tracker of new leads.</p></div>'
+                'each caller and the 48-hour tracker of new leads. Every lead list is grouped by caller.</p></div>'
                 '<div class="tiles6">' + "".join(f'<div class="tile"><b>{e(a)}</b><span>{e(b)}</span></div>' for a, b in tiles) + "</div>"
                 + f'<h2>1 · Will pay today or already overdue ({len(pay)})</h2>' + (t2 if pay else "<p>None today.</p>")
                 + f'<h2>2 · Call-backs fixed for today ({len(booked)})</h2>' + (t1 if booked else "<p>None booked.</p>")
@@ -172,16 +194,18 @@ class CallingPDF:
         for l in self.leads:
             p = self.prev.get(l["lead_id"])
             if p and p["group"] == 1 and day_result(l, self.yday) in ("Not called",):
-                out.append([lead_cell(l), e(p.get("why") or ""), e(morning.STATUS.get(p["status"], ""))])
+                out.append((l, p))
         return ((f'<h2>Follow-ups on {self.yday:%A}\'s list not called ({len(out)})</h2>'
-                 + table([("Lead", "35%"), ("Why it was on the list", "40%"), ("Status then", "25%")], out)) if out else
+                 + table([("Lead", "35%"), ("Why it was on the list", "40%"), ("Status then", "25%")],
+                         per_caller(out, lambda r: [lead_only(r[0]), e(r[1].get("why") or ""), e(morning.STATUS.get(r[1]["status"], ""))])))
+                if out else
                 f'<p>Every follow-up on {self.yday:%A}\'s list was dialled.</p>')
 
     def hot_page(self) -> str:
-        t, n = hot_warm(self.rows, self.day)
+        t, n = hot_warm(self.rows, self.day, by_caller=True)
         return ('<div class="page"><h1>3. Hot and warm leads\' status</h1>'
                 '<p class="muted">Hot = ready to pay (payment mode and date discussed). Warm = To be counselled (interested, with an objection) '
-                'or Connected (talked, payment not discussed yet). Hot first, then the most recent talk.'
+                'or Connected (talked, payment not discussed yet). Under each caller: Hot first, then the most recent talk.'
                 + "</p>"
                 + (t if n else "<p>No Hot or warm leads yet.</p>") + "</div>")
 
@@ -204,13 +228,13 @@ class CallingPDF:
     def tracker(self) -> str:
         lst = sorted([(l, j, p) for l, j, p in self.rows if l["due48"]], key=lambda r: (r[0]["deadline"], r[0]["caller"]))
         due = [r for r in lst if r[0]["deadline"] >= self.cut - timedelta(days=1)]
-        lr = [[lead_cell(l), f'{l["allocated"].astimezone(IST):%a %d %b %H:%M}',
-               (f'<span class="bad">missed {l["deadline"].astimezone(IST):%a %d %b}</span>' if self.cut > l["deadline"]
-                else f'{l["deadline"].astimezone(IST):%a %d %b %H:%M}'), f'{l["dials"]} / {l["dial_days"]}', status_cell(j)]
-              for l, j, p in due]
+        lr = per_caller(due, lambda r: [lead_only(r[0]), f'{r[0]["allocated"].astimezone(IST):%a %d %b %H:%M}',
+                                         (f'<span class="bad">missed {r[0]["deadline"].astimezone(IST):%a %d %b}</span>' if self.cut > r[0]["deadline"]
+                                          else f'{r[0]["deadline"].astimezone(IST):%a %d %b %H:%M}'), f'{r[0]["dials"]} / {r[0]["dial_days"]}',
+                                         status_cell(r[1])])
         return ('<div class="page"><h1>5. 48-hour tracker: new leads</h1><p class="muted">One real talk (answered, 2 min+) by 20:00 IST two days '
                 f'after the lead reaches the caller. Target 90%. {len(lst)} open leads have no real talk yet; those given in the last few days '
-                'are listed, earliest deadline first.</p>'
+                'are listed under each caller, earliest deadline first.</p>'
                 + (table([("Lead", "34%"), ("Given to caller", "15%"), ("48-hour deadline", "16%"), ("Calls / days", "10%"), ("Status", "25%")], lr)
                    if lr else "<p>No new lead is on the 48-hour clock.</p>") + "</div>")
 

@@ -113,3 +113,19 @@ def test_without_xlsx_only_the_plan_is_written(tmp_path):
     books, saved = morning.build([open_lead("1")], {"1": {"status": "hot"}}, date(2026, 12, 10), ist("2026-12-10 07:00"), str(tmp_path),
                                  xlsx=False)
     assert books == [] and os.listdir(tmp_path) == ["plan_2026-12-10.json"] and "1" in json.load(open(saved))["leads"]
+
+
+def test_the_calling_team_lists_are_grouped_by_caller():
+    from analytics.collection_daily.sales_pdf import CallingPDF
+    call = lambda who: [{"t": ist("2026-12-09 12:00"), "out": True, "answered": True, "dur": 300, "by": who, "team": True}]
+    a = open_lead("3", caller="Ritik Pathak", side=extra.CALLING, tl="Anmol Gakhar", kind="sales", bootcamp="Sales · ID", calls=call("Ritik Pathak"))
+    b = open_lead("4", caller="Nirbhay", side=extra.CALLING, tl="Anmol Gakhar", kind="sales", bootcamp="Sales · ID", calls=call("Nirbhay"))
+    c = open_lead("5", caller="Ritik Pathak", side=extra.CALLING, tl="Anmol Gakhar", kind="sales", bootcamp="Sales · ID", calls=call("Ritik Pathak"))
+    j = {k: {"status": "hot", "payment": "UPI · Thu 10 Dec", "last_talk": f"Talk {k}"} for k in ("3", "4", "5")}
+    rows = morning.plan([a, b, c], j, date(2026, 12, 10))
+    doc = CallingPDF([a, b, c], rows, {}, ist("2026-12-10 07:00"), date(2026, 12, 10), {}, {}, extra.Counter()).html()
+    hot = doc[doc.index("3. Hot and warm"):]
+    assert '<tr class="grp"><td colspan="7">Nirbhay (1)</td></tr>' in hot and '<td colspan="7">Ritik Pathak (2)</td>' in hot
+    assert hot.index("Nirbhay (1)") < hot.index("Talk 4") < hot.index("Ritik Pathak (2)") < hot.index("Talk 3")
+    pay = doc[doc.index("1 · Will pay today"):doc.index("2 · Call-backs")]
+    assert "Nirbhay (1)" in pay and "Ritik Pathak (2)" in pay
