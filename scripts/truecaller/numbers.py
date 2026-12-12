@@ -54,10 +54,11 @@ def load_own_numbers(path: Path, country_code: str = "in") -> set[str] | None:
 def check_against_own(numbers: list[str], own: set[str] | None, path: Path) -> str | None:
     """None when every number is on the own-number list, else the message that refuses the run."""
     if own is None:
-        return (f"The list of our own numbers was not found at {path}. Create it with one company number per "
-                "line (the numbers our team calls from); the tool only suggests names for those numbers.")
+        return ("There is no list of our own numbers yet. Upload your company numbers file in step 03 and click "
+                f"'Save as our company numbers' (it is kept at {path}).")
     if not own:
-        return f"The list of our own numbers at {path} is empty. Add the company numbers, one per line."
+        return ("The list of our own numbers is empty. Upload your company numbers file in step 03 and click "
+                f"'Save as our company numbers' (it is kept at {path}).")
     outside = [n for n in numbers if n not in own]
     if not outside:
         return None

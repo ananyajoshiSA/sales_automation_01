@@ -16,7 +16,7 @@ def test_parse_strips_indian_prefixes_formatting_comments_and_duplicates():
 def test_own_number_list_missing_empty_outside_and_all_inside(tmp_path):
     path = tmp_path / "own_numbers.txt"
     assert load_own_numbers(path) is None
-    assert "was not found" in check_against_own(["9876543210"], None, path)
+    assert "no list of our own numbers yet" in check_against_own(["9876543210"], None, path)
     path.write_text("# company numbers\n", encoding="utf-8")
     assert "is empty" in check_against_own(["9876543210"], load_own_numbers(path), path)
     path.write_text("+91 98765 43210\n9123456780\n", encoding="utf-8")
@@ -38,3 +38,35 @@ def test_dashboard_starts_in_test_run_and_reports_ist():
     page = (PKG / "dashboard.html").read_text(encoding="utf-8")
     assert 'id="dry" checked' in page
     assert '"time_ist"' in page and "timestamp" not in page
+
+
+def test_bundle_is_a_self_contained_folder_with_start_files(tmp_path):
+    import subprocess
+    import sys
+    import zipfile
+
+    from scripts.truecaller.bundle import FOLDER, build
+
+    out = build(tmp_path / "bundle.zip")
+    with zipfile.ZipFile(out) as zf:
+        names = set(zf.namelist())
+        mac = zf.getinfo(f"{FOLDER}/Start (Mac).command")
+        zf.extractall(tmp_path / "x")
+    for name in ("scripts/truecaller/web.py", "scripts/truecaller/dashboard.html", "integrations/timeutil.py",
+                 "requirements.txt", "Start (Windows).bat", "HOW TO USE.txt"):
+        assert f"{FOLDER}/{name}" in names
+    assert f"{FOLDER}/scripts/truecaller/bundle.py" not in names
+    assert (mac.external_attr >> 16) & 0o111  # executable, so a double-click runs it
+    root = tmp_path / "x" / FOLDER
+    probe = ("from scripts.truecaller.numbers import ROOT, DEFAULT_OWN_NUMBERS; import integrations.timeutil; "
+             "print(ROOT); print(DEFAULT_OWN_NUMBERS)")
+    lines = subprocess.run([sys.executable, "-c", probe], cwd=root, capture_output=True, text=True,
+                           check=True).stdout.splitlines()
+    assert Path(lines[0]) == root.resolve()
+    assert Path(lines[1]) == root.resolve() / "data" / "truecaller" / "own_numbers.txt"
+
+
+def test_dashboard_csv_upload_reads_numbers_written_with_spaces():
+    """'+91 98765 43210' has no 7 digits in a row; the upload must count digits, not look for a run of them."""
+    page = (PKG / "dashboard.html").read_text(encoding="utf-8")
+    assert 'replace(/\\D/g, "").length >= 7' in page and "/\\d{7,}/.test" not in page

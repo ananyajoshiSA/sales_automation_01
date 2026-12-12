@@ -98,3 +98,22 @@ def test_api_refuses_outside_numbers_and_reports_the_list(tmp_path):
     resp = client.post("/api/tc/start", json={"target_name": "x", "numbers": ["9000000001"]})
     assert resp.status_code == 400 and "not on our own-number list" in resp.get_json()["error"]
     assert client.get("/").status_code == 200
+
+
+def test_company_numbers_saved_from_the_dashboard_need_confirmation_then_unlock_the_run(tmp_path):
+    auto = FakeAutomator()
+    ctrl = TruecallerWebController(automator=auto, own_numbers_path=tmp_path / "data" / "own_numbers.txt",
+                                   report_dir=tmp_path / "out", sleep=lambda s: None, min_delay_floor=0)
+    client = create_flask_app(ctrl).test_client()
+    assert client.get("/api/tc/own-numbers").get_json()["found"] is False
+    ok, err = ctrl.start_run({"target_name": "x", "numbers": ["9876543210"]})
+    assert not ok and "no list of our own numbers yet" in err
+
+    resp = client.post("/api/tc/own-numbers", json={"numbers": ["+91 98765 43210", "09123456780"]})
+    assert resp.status_code == 400 and "Confirm" in resp.get_json()["error"]
+    resp = client.post("/api/tc/own-numbers", json={"numbers": ["+91 98765 43210", "09123456780"], "confirmed": True})
+    assert resp.get_json() == {"ok": True, "count": 2}
+    assert client.get("/api/tc/own-numbers").get_json()["count"] == 2
+
+    _run(ctrl, {"target_name": "x", "numbers": ["9876543210"], "min_delay": 0, "max_delay": 0})
+    assert auto.calls == [("9876543210", True)]

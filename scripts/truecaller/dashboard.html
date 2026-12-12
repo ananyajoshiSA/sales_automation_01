@@ -1193,8 +1193,9 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
         <div class="shead" style="margin-bottom:10px">
           <div>
             <h2>Add phone numbers</h2>
-            <p class="help">Type or paste one number per line, or upload a .txt or .csv file. Only the company's own
-              numbers are accepted.</p>
+            <p class="help">Upload your numbers file (.csv or .txt) or paste one number per line. The first time, click
+              <b>Save as our company numbers</b> so the tool knows these numbers belong to us; after that, any of
+              them can be run. Lead numbers are never accepted.</p>
             <p class="help" id="ownInfo">Checking the list of our own numbers...</p>
           </div><span class="b" id="count" aria-live="polite">0 numbers</span>
         </div>
@@ -1203,7 +1204,7 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
             placeholder="9876543210&#10;9123456780"></textarea>
           <div class="row" style="margin-top:12px"><button id="load"><svg class="i">
                 <use href="#i-up" />
-              </svg>Upload file</button><button id="clean" class="q">Remove duplicates</button><button id="clear"
+              </svg>Upload file</button><button id="saveOwn">Save as our company numbers</button><button id="clean" class="q">Remove duplicates</button><button id="clear"
               class="q"><svg class="i">
                 <use href="#i-trash" />
               </svg>Clear</button></div>
@@ -1362,8 +1363,16 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
       function loadOwnInfo() {
         if (MOCK) { $("ownInfo").textContent = "Mock mode: own-number list not checked."; return }
         api("/own-numbers?country_code=" + encodeURIComponent($("cc").value.trim() || "in"), "GET").then(function (r) {
-          $("ownInfo").textContent = r.found ? ("Our own-number list has " + r.count + " numbers (" + r.path + "). Numbers not on it are refused.")
-            : ("The list of our own numbers was not found at " + r.path + ". Create it before starting a run.")
+          $("ownInfo").textContent = r.found ? ("Company numbers saved: " + r.count + ". Only these numbers can be run.")
+            : "No company numbers saved yet: upload your numbers file below and click Save as our company numbers."
+        })
+      }
+      function saveOwn() {
+        var nums = parseNumbers($("numbers").value, $("cc").value);
+        if (!nums.length) { window.alert("Upload or paste the company numbers first."); return }
+        if (!window.confirm("Save these " + nums.length + " numbers as our company's own calling numbers?\n\nOnly numbers our company owns and calls from. Never lead or customer numbers.\n\nThis replaces the saved list.")) return;
+        api("/own-numbers", "POST", { numbers: nums, country_code: $("cc").value.trim() || "in", confirmed: true }).then(function (r) {
+          if (r.ok) { setStatus("Saved " + r.count + " company numbers. You can start the run in step 04."); loadOwnInfo() } else fail(r.error || "Could not save the list.")
         })
       }
       function openTc() {
@@ -1405,7 +1414,7 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
       function loadFile(f) {
         if (!f) return; var rd = new FileReader(); rd.onload = function () {
           var t = String(rd.result || "");
-          if (/\.csv$/i.test(f.name)) { var o = []; t.split(/\r?\n/).forEach(function (l) { var c = l.split(","); for (var i = 0; i < c.length; i++) { if (/\d{7,}/.test(c[i])) { o.push(c[i].trim().replace(/^"|"$/g, "")); break } } }); t = o.join("\n") }
+          if (/\.csv$/i.test(f.name)) { var o = []; t.split(/\r?\n/).forEach(function (l) { var c = l.split(","); for (var i = 0; i < c.length; i++) { if (c[i].replace(/\D/g, "").length >= 7) { o.push(c[i].trim().replace(/^"|"$/g, "")); break } } }); t = o.join("\n") }
           $("numbers").value = t; updateCount()
         }; rd.readAsText(f)
       }
@@ -1461,7 +1470,7 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
       $("openTc").addEventListener("click", openTc); $("start").addEventListener("click", start); $("pause").addEventListener("click", togglePause);
       $("stop").addEventListener("click", function () { api("/stop", "POST").then(function () { setStatus("Stopping...") }) });
       $("attnResume").addEventListener("click", function () { api("/resume", "POST").then(function () { paused = false; showAttn(null) }) });
-      $("export").addEventListener("click", exportCsv);
+      $("export").addEventListener("click", exportCsv); $("saveOwn").addEventListener("click", saveOwn);
       $("load").addEventListener("click", function () { $("file").click() }); $("file").addEventListener("change", function (e) { loadFile(e.target.files[0]); e.target.value = "" });
       $("clean").addEventListener("click", function () { var n = parseNumbers($("numbers").value, $("cc").value); $("numbers").value = n.length ? n.join("\n") + "\n" : ""; updateCount() });
       $("clear").addEventListener("click", function () { $("numbers").value = ""; updateCount() });

@@ -10,7 +10,7 @@ answered. To see it in enrolments, compare the answer rate on each number before
 ## Rules built into the tool
 
 - **Own numbers only.** Every run is checked against `data/truecaller/own_numbers.txt` (one number per line; `+91`,
-  `91` and a leading `0` are fine). If any number in the run is not on that list, the whole run is refused, before
+  `91` and a leading `0` are fine), which you save from the dashboard after confirming the numbers are ours. If any number in the run is not on that list, the whole run is refused, before
   Chrome opens a page. Lead numbers and any other third-party numbers never go in this tool.
 - **No hiding the automation.** Chrome runs as an ordinary automated browser. When Truecaller asks for sign-in or a
   verification check, the run pauses until you finish it in Chrome and click **Done, continue**.
@@ -20,52 +20,36 @@ answered. To see it in enrolments, compare the answer rate on each number before
 - Each finished or stopped run is saved to `exports/truecaller/truecaller_suggestions_<time>_IST.csv` with the
   number, the old name, the result, a note and the IST time. The dashboard's **Download CSV** gives the same rows.
 
-## Set up (once, on the Mac or PC whose Chrome you will use)
+## Get it onto your computer
 
 It can't run in a cloud session: it needs Google Chrome and your Truecaller sign-in.
 
-```bash
-python3 -m venv .venv
-```
+**Easiest (no repo needed):** use the ready-to-run zip. Build it with
+`python -m scripts.truecaller.bundle` (it lands in `exports/truecaller/Truecaller_Name_Suggester.zip`), unzip it
+anywhere, and double-click **Start (Mac).command** or **Start (Windows).bat**. The first start installs what it
+needs (about a minute); later starts are instant. The zip's `HOW TO USE.txt` has the steps below in plain words.
+On a Mac, if it says the file can't be opened, right-click it, choose Open, then Open again.
 
-```bash
-source .venv/bin/activate
-```
+**From the repo:** `pip install -r requirements-truecaller.txt`, then `python -m scripts.truecaller`
+(options: `--own-numbers PATH`, `--port N`, `--no-browser`).
 
-```bash
-pip install -r requirements-truecaller.txt
-```
+## Use it
 
-On Windows, activate with `.venv\Scripts\activate`. Selenium downloads the matching chromedriver by itself. If macOS
-blocks it ("developer cannot be verified"), allow it in System Settings, Privacy & Security, or run
-`xattr -dr com.apple.quarantine ~/.cache/selenium`.
-
-Create the own-number list, one company number per line:
-
-```bash
-mkdir -p data/truecaller && nano data/truecaller/own_numbers.txt
-```
-
-## Run
-
-```bash
-python -m scripts.truecaller
-```
-
-The dashboard opens at `http://127.0.0.1:5055/` and shows how many numbers are on the own-number list.
+The dashboard opens at `http://127.0.0.1:5055/`.
 
 1. **Open Chrome.** Pick your Chrome profile and click **Open Truecaller**. The first time, the profile is copied to
    `~/.truecaller_bulk_chrome` (Windows: `%LOCALAPPDATA%\TruecallerBulkChrome`), because Chrome 136+ won't let
    automation use its main profile folder. Your normal Chrome windows stay open. Sign in to Truecaller once in the
    window that opens; the sign-in is kept for later runs.
 2. **Name to show.** Keep or change the name. Leave **Test run** on for the first try.
-3. **Numbers.** Paste the numbers, or upload a `.txt` or `.csv` file. Only numbers on the own-number list are
-   accepted.
-4. **Start.** Try 1–2 numbers in test run and check the Chrome window. Then turn Test run off and run the list.
+3. **Numbers.** Click **Upload file** and pick the numbers CSV (the number can be in any column; a header row is
+   fine) or paste numbers. **The first time,** click **Save as our company numbers** and confirm: that saves them as
+   the own-number list. After that, upload and run; any number not on the list is refused.
+4. **Start.** Try 1–2 numbers in test run and check the Chrome window. Then turn Test run off and start again to
+   submit.
 
-Options: `--own-numbers PATH` for another list, `--port N`, `--no-browser`.
-
-To start again with a clean Chrome copy: stop the server (Ctrl+C) and delete `~/.truecaller_bulk_chrome`.
+To start again with a clean Chrome copy: stop the tool (Ctrl+C or close its window) and delete
+`~/.truecaller_bulk_chrome`.
 
 ## Results
 
@@ -90,5 +74,6 @@ few numbers a day or two later.
 | `scripts/truecaller/browser.py` | Chrome profile handling and the Truecaller page steps (Selenium) |
 | `scripts/truecaller/web.py` | Dashboard server, run loop, pause and resume, CSV report |
 | `scripts/truecaller/dashboard.html` | The dashboard page |
+| `scripts/truecaller/bundle.py` | Builds the ready-to-run zip with double-click start files |
 | `requirements-truecaller.txt` | Selenium and Flask, only for this tool |
 | `tests/test_truecaller.py`, `tests/test_truecaller_web.py` | Tests; the web ones skip when Flask or Selenium isn't installed |

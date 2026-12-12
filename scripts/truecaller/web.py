@@ -91,6 +91,21 @@ class TruecallerWebController:
         own = load_own_numbers(self.own_numbers_path, country_code)
         return {"path": str(self.own_numbers_path), "found": own is not None, "count": len(own or ())}
 
+    def save_own_numbers(self, payload: dict[str, Any]) -> tuple[bool, str | None, int]:
+        """Replace the own-number list with the numbers in ``payload`` once a person has confirmed they are ours."""
+        if payload.get("confirmed") is not True:
+            return False, "Confirm that these are the company's own numbers before saving them.", 0
+        country_code = str(payload.get("country_code") or DEFAULT_COUNTRY_CODE).strip() or DEFAULT_COUNTRY_CODE
+        raw_numbers = payload.get("numbers") or []
+        raw_text = "\n".join(str(x) for x in raw_numbers) if isinstance(raw_numbers, list) else str(raw_numbers)
+        numbers = parse_phone_numbers(raw_text, country_code)
+        if not numbers:
+            return False, "There are no valid phone numbers to save.", 0
+        self.own_numbers_path.parent.mkdir(parents=True, exist_ok=True)
+        header = f"# Company's own calling numbers, saved from the dashboard on {now_ist():%d %b %Y %H:%M} IST\n"
+        self.own_numbers_path.write_text(header + "\n".join(numbers) + "\n", encoding="utf-8")
+        return True, None, len(numbers)
+
     def _ensure_browser(self, cfg: dict[str, Any]) -> None:
         if self.automator.is_alive():
             return
@@ -263,6 +278,11 @@ def create_flask_app(controller: TruecallerWebController | None = None) -> Flask
     def api_own_numbers() -> Response:
         return jsonify(ctrl.own_numbers_info(request.args.get("country_code", DEFAULT_COUNTRY_CODE)))
 
+    @app.post("/api/tc/own-numbers")
+    def api_save_own_numbers() -> tuple[Response, int]:
+        ok, err, count = ctrl.save_own_numbers(request.get_json(silent=True) or {})
+        return (jsonify({"ok": True, "count": count}), 200) if ok else (jsonify({"ok": False, "error": err}), 400)
+
     @app.post("/api/tc/open")
     def api_open() -> tuple[Response, int]:
         ok, err = ctrl.open_truecaller(request.get_json(silent=True) or {})
@@ -326,7 +346,7 @@ def main(argv: list[str] | None = None) -> None:
     controller = TruecallerWebController(own_numbers_path=args.own_numbers)
     info = controller.own_numbers_info()
     print(f"Own-number list: {info['path']} ({info['count']} numbers)" if info["found"]
-          else f"Own-number list not found at {info['path']}: create it before starting a run.")
+          else "No company numbers saved yet: upload them in the dashboard (step 03).")
     port = _pick_free_port(args.port)
     url = f"http://127.0.0.1:{port}/"
     print(f"Truecaller Name Suggester running at {url}\nPress Ctrl+C to stop.")
