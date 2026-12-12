@@ -117,3 +117,61 @@ def test_company_numbers_saved_from_the_dashboard_need_confirmation_then_unlock_
 
     _run(ctrl, {"target_name": "x", "numbers": ["9876543210"], "min_delay": 0, "max_delay": 0})
     assert auto.calls == [("9876543210", True)]
+
+
+def test_stale_chrome_lock_is_cleared_but_a_live_one_refuses(tmp_path):
+    import os
+
+    from selenium.common.exceptions import WebDriverException
+
+    from scripts.truecaller.browser import ChromeProfileManager
+
+    os.symlink("mac.local-999999999", tmp_path / "SingletonLock")
+    (tmp_path / "SingletonSocket").write_text("")
+    ChromeProfileManager.release_stale_lock(tmp_path)
+    assert not (tmp_path / "SingletonLock").is_symlink() and not (tmp_path / "SingletonSocket").exists()
+
+    os.symlink(f"mac.local-{os.getpid()}", tmp_path / "SingletonLock")
+    with pytest.raises(WebDriverException, match="already open"):
+        ChromeProfileManager.release_stale_lock(tmp_path)
+    assert (tmp_path / "SingletonLock").is_symlink()
+    ChromeProfileManager.release_stale_lock(tmp_path / "empty")  # no lock: nothing to do
+
+
+def test_chrome_errors_reach_the_dashboard_without_the_stack_trace(tmp_path):
+    from selenium.common.exceptions import WebDriverException
+
+    from scripts.truecaller.browser import short_error
+
+    raw = WebDriverException("session not created: Chrome instance exited.", stacktrace=["0 chromedriver 0x1"])
+    assert short_error(raw) == "session not created: Chrome instance exited."
+
+    class Failing(FakeAutomator):
+        def launch(self, **kwargs):
+            raise WebDriverException("Chrome closed as soon as it opened.\nStacktrace:\n0 chromedriver 0x1")
+
+    ctrl = _controller(tmp_path, Failing())
+    ok, err = ctrl.open_truecaller({})
+    assert not ok and err == "Chrome closed as soon as it opened." and "chromedriver" not in err
+
+
+def test_only_a_chrome_that_exits_gets_the_close_other_copies_advice(monkeypatch, tmp_path):
+    from selenium.common.exceptions import SessionNotCreatedException, WebDriverException
+
+    import scripts.truecaller.browser as browser
+
+    monkeypatch.setattr(browser.ChromeProfileManager, "dedicated_user_data_dir", staticmethod(lambda: tmp_path))
+
+    def failing(reason):
+        def chrome(options):
+            raise SessionNotCreatedException(reason)
+        return chrome
+
+    monkeypatch.setattr(browser.webdriver, "Chrome", failing("session not created: Chrome instance exited."))
+    with pytest.raises(WebDriverException, match="Chrome closed as soon as it opened") as caught:
+        browser.TruecallerAutomator().launch(mode="dedicated_profile", user_data_dir="", profile_directory="Default")
+    assert not isinstance(caught.value, SessionNotCreatedException)
+
+    monkeypatch.setattr(browser.webdriver, "Chrome", failing("This version of ChromeDriver only supports Chrome 147"))
+    with pytest.raises(SessionNotCreatedException, match="only supports Chrome 147"):
+        browser.TruecallerAutomator().launch(mode="dedicated_profile", user_data_dir="", profile_directory="Default")

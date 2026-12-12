@@ -70,3 +70,8 @@ def test_dashboard_csv_upload_reads_numbers_written_with_spaces():
     """'+91 98765 43210' has no 7 digits in a row; the upload must count digits, not look for a run of them."""
     page = (PKG / "dashboard.html").read_text(encoding="utf-8")
     assert 'replace(/\\D/g, "").length >= 7' in page and "/\\d{7,}/.test" not in page
+
+
+def test_dashboard_defaults_to_the_separate_chrome_profile():
+    page = (PKG / "dashboard.html").read_text(encoding="utf-8")
+    assert 'value="dedicated_profile" checked' in page and 'value="defined_profile" checked' not in page

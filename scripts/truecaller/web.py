@@ -25,7 +25,7 @@ from flask import Flask, Response, jsonify, request
 from selenium.common.exceptions import WebDriverException
 
 from integrations.timeutil import now_ist
-from scripts.truecaller.browser import ChromeProfileManager, TruecallerAutomator
+from scripts.truecaller.browser import ChromeProfileManager, TruecallerAutomator, short_error
 from scripts.truecaller.numbers import (
     DEFAULT_OWN_NUMBERS,
     ROOT,
@@ -110,7 +110,7 @@ class TruecallerWebController:
         if self.automator.is_alive():
             return
         self.automator.launch(
-            mode=str(cfg.get("launch_mode") or "defined_profile").strip(),
+            mode=str(cfg.get("launch_mode") or "dedicated_profile").strip(),
             user_data_dir=str(self._resolve_user_data_dir(cfg.get("user_data_dir"))),
             profile_directory=str(cfg.get("profile_directory") or "Default").strip(),
             remote_debug_address=str(cfg.get("remote_debug_address") or "auto").strip(),
@@ -121,7 +121,7 @@ class TruecallerWebController:
             self._ensure_browser(cfg)
             self.automator.open_home()
         except WebDriverException as exc:
-            return False, str(exc)
+            return False, short_error(exc)
         with self.lock:
             if not self.running:
                 self.status = "Truecaller is open in Chrome. Sign in if needed, then start the run."
@@ -152,7 +152,7 @@ class TruecallerWebController:
         try:
             self._ensure_browser(payload)
         except WebDriverException as exc:
-            return False, f"Could not start or connect to Chrome: {exc}"
+            return False, f"Could not start or connect to Chrome: {short_error(exc)}"
 
         with self.lock:
             self.rows.clear()

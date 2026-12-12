@@ -19,6 +19,7 @@ from typing import Any
 
 from selenium import webdriver
 from selenium.common.exceptions import (
+    SessionNotCreatedException,
     StaleElementReferenceException,
     TimeoutException,
     WebDriverException,
@@ -31,6 +32,25 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
 TRUECALLER_HOME = "https://www.truecaller.com/"
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def short_error(exc: BaseException) -> str:
+    """The first useful line of a Selenium error, without chromedriver's stack trace."""
+    text = getattr(exc, "msg", None) or str(exc)
+    text = text.split("Stacktrace:")[0].replace("Message:", "").strip()
+    return " ".join(text.split()) or exc.__class__.__name__
 
 
 @dataclass
@@ -68,10 +88,44 @@ class ChromeProfileManager:
 
     @staticmethod
     def dedicated_user_data_dir() -> Path:
+        """The tool's own Chrome folder. Its name differs from the older shared tool's, so the two never collide."""
         if sys.platform.startswith("win"):
             local_app_data = os.environ.get("LOCALAPPDATA", "")
-            return Path(local_app_data) / "TruecallerBulkChrome"
-        return Path.home() / ".truecaller_bulk_chrome"
+            return Path(local_app_data) / "TruecallerSuggesterChrome"
+        return Path.home() / ".truecaller_suggester_chrome"
+
+    @staticmethod
+    def profile_copy_dir() -> Path:
+        """Where "Use my Chrome profile" copies the chosen profile (kept apart from the separate profile)."""
+        if sys.platform.startswith("win"):
+            local_app_data = os.environ.get("LOCALAPPDATA", "")
+            return Path(local_app_data) / "TruecallerSuggesterProfileCopy"
+        return Path.home() / ".truecaller_suggester_profile_copy"
+
+    @staticmethod
+    def release_stale_lock(user_data_dir: Path) -> None:
+        """Remove the lock a crashed Chrome left in ``user_data_dir``; refuse if a live Chrome still holds it.
+
+        Chrome writes ``SingletonLock`` as a link to ``<host>-<pid>``. A leftover lock makes the next Chrome on this
+        folder exit at once, which chromedriver reports only as "Chrome instance exited".
+        """
+        lock = user_data_dir / "SingletonLock"
+        if not (lock.is_symlink() or lock.exists()):
+            return
+        try:
+            target = os.readlink(lock)
+        except OSError:
+            target = ""
+        pid_text = target.rsplit("-", 1)[-1]
+        if pid_text.isdigit() and _pid_alive(int(pid_text)):
+            raise WebDriverException(
+                "The tool's Chrome window is already open (or still closing). Quit that Chrome window "
+                "(Chrome menu, Quit Google Chrome, in that window) and click the button again.")
+        for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+            try:
+                (user_data_dir / name).unlink()
+            except FileNotFoundError:
+                pass
 
     @classmethod
     def discover_profiles(cls, user_data_dir: Path) -> list[ChromeProfile]:
@@ -118,7 +172,7 @@ class ChromeProfileManager:
         the default User Data folder, so using a dedicated directory avoids hangs and
         lets the automation run alongside regular Chrome.
         """
-        dst_root = cls.dedicated_user_data_dir()
+        dst_root = cls.profile_copy_dir()
         dst_root.mkdir(parents=True, exist_ok=True)
 
         src_local_state = source_user_data_dir / "Local State"
@@ -220,6 +274,7 @@ class TruecallerAutomator:
             # Chrome is left to say it is automated: nothing here hides the automation from Truecaller.
             options.add_argument("--start-maximized")
 
+            launch_dir: Path
             if mode == "defined_profile":
                 src_dir = Path(user_data_dir) if user_data_dir else ChromeProfileManager.default_user_data_dir()
                 prof = profile_directory.strip() or "Default"
@@ -231,13 +286,27 @@ class TruecallerAutomator:
                 options.add_argument(f"--user-data-dir={launch_dir}")
                 options.add_argument(f"--profile-directory={prof}")
             elif mode == "dedicated_profile":
-                dedicated = ChromeProfileManager.dedicated_user_data_dir()
-                dedicated.mkdir(parents=True, exist_ok=True)
-                options.add_argument(f"--user-data-dir={dedicated}")
+                launch_dir = ChromeProfileManager.dedicated_user_data_dir()
+                launch_dir.mkdir(parents=True, exist_ok=True)
+                options.add_argument(f"--user-data-dir={launch_dir}")
             else:
                 raise ValueError(f"Unsupported launch mode: {mode}")
+            ChromeProfileManager.release_stale_lock(launch_dir)
 
-        self.driver = webdriver.Chrome(options=options)
+        try:
+            self.driver = webdriver.Chrome(options=options)
+        except SessionNotCreatedException as exc:
+            # Only "Chrome exited" / "folder in use" mean another Chrome holds the folder; any other reason (a
+            # driver/Chrome version mismatch, say) is passed on as it is, shortened by short_error.
+            reason = short_error(exc).lower()
+            if mode == "remote_debug" or not any(k in reason for k in ("instance exited", "already in use",
+                                                                         "chrome failed to start")):
+                raise
+            raise WebDriverException(
+                "Chrome closed as soon as it opened. Usually another copy of this tool, or the Chrome window it "
+                "opened, is still running. Close every Terminal window running the tool and every Chrome window it "
+                "opened, then start the tool again. If it still happens, choose 'Separate profile' in step 01."
+            ) from exc
 
     def close(self) -> None:
         if self.driver is not None:

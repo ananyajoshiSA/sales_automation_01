@@ -37,10 +37,11 @@ On a Mac, if it says the file can't be opened, right-click it, choose Open, then
 
 The dashboard opens at `http://127.0.0.1:5055/`.
 
-1. **Open Chrome.** Pick your Chrome profile and click **Open Truecaller**. The first time, the profile is copied to
-   `~/.truecaller_bulk_chrome` (Windows: `%LOCALAPPDATA%\TruecallerBulkChrome`), because Chrome 136+ won't let
-   automation use its main profile folder. Your normal Chrome windows stay open. Sign in to Truecaller once in the
-   window that opens; the sign-in is kept for later runs.
+1. **Open Chrome.** Leave **Separate profile** selected and click **Open Truecaller**. The tool opens its own
+   Chrome window with its own profile folder (`~/.truecaller_suggester_chrome`; Windows:
+   `%LOCALAPPDATA%\TruecallerSuggesterChrome`), so your normal Chrome windows stay open. Sign in to Truecaller once
+   in that window; the sign-in is kept for later runs. (**Copy my Chrome profile** copies your profile to
+   `~/.truecaller_suggester_profile_copy` instead, but Chrome often doesn't carry logins across a copy.)
 2. **Name to show.** Keep or change the name. Leave **Test run** on for the first try.
 3. **Numbers.** Click **Upload file** and pick the numbers CSV (the number can be in any column; a header row is
    fine) or paste numbers. **The first time,** click **Save as our company numbers** and confirm: that saves them as
@@ -48,8 +49,10 @@ The dashboard opens at `http://127.0.0.1:5055/`.
 4. **Start.** Try 1–2 numbers in test run and check the Chrome window. Then turn Test run off and start again to
    submit.
 
-To start again with a clean Chrome copy: stop the tool (Ctrl+C or close its window) and delete
-`~/.truecaller_bulk_chrome`.
+If Chrome closes as soon as it opens ("Chrome instance exited"): another copy of the tool, or its Chrome window,
+is still running. Close every Terminal window running the tool and every Chrome window it opened, then start
+again. The tool also clears a lock left behind by a crashed Chrome. To start completely fresh, stop the tool and
+delete `~/.truecaller_suggester_chrome` (you'll sign in to Truecaller again).
 
 ## Results
 

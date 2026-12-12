@@ -80,8 +80,9 @@ Keep the black window open while you use the tool. Close it when you are done.
 
 USE IT (the dashboard has the same 4 steps)
 -------------------------------------------
-Step 01  Pick your Chrome profile and click "Open Truecaller".
+Step 01  Leave "Separate profile" selected and click "Open Truecaller".
          A new Chrome window opens. Sign in to Truecaller there (only the first time).
+         Your own Chrome windows can stay open.
 
 Step 02  Check the name to show (default: addictive learning technology).
          Leave "Test run" ON for your first try.
@@ -93,6 +94,9 @@ Step 03  Click "Upload file" and choose your numbers CSV (or paste the numbers, 
 Step 04  Click "Start". Watch the Chrome window.
          In a test run the name is filled in but NOT submitted (the Submit button is outlined in green).
          If it looks right: turn "Test run" OFF in step 02 and click "Start" again to submit for real.
+
+If Chrome closes as soon as it opens ("Chrome instance exited"): another copy of the tool is still
+running. Close every Terminal window running the tool and the Chrome window it opened, then start again.
 
 If Truecaller asks you to sign in or prove you're human, the run pauses.
 Finish it in the Chrome window, then click "Done, continue" in the dashboard.

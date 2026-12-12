@@ -1136,10 +1136,10 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
                 <use href="#i-chev" />
               </svg>Advanced connection options</summary>
             <div class="seg" role="radiogroup" aria-label="How to open Chrome">
-              <label><input type="radio" name="mode" value="defined_profile" checked><span><b>Use my Chrome
-                    profile</b>Recommended. Keeps your login.</span></label>
-              <label><input type="radio" name="mode" value="dedicated_profile"><span><b>Separate profile</b>Works while
-                  your own Chrome is open.</span></label>
+              <label><input type="radio" name="mode" value="defined_profile"><span><b>Copy my Chrome
+                    profile</b>Copies your profile; may not keep logins.</span></label>
+              <label><input type="radio" name="mode" value="dedicated_profile" checked><span><b>Separate profile</b>Recommended.
+                  Sign in to Truecaller once; your own Chrome stays open.</span></label>
               <label><input type="radio" name="mode" value="remote_debug"><span><b>Connect to running Chrome</b>Needs a
                   debug port.</span></label>
             </div>
@@ -1279,7 +1279,7 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
       function updateCount() { var n = parseNumbers($("numbers").value, $("cc").value).length; $("count").textContent = n + (n === 1 ? " number" : " numbers") }
 
       /* settings */
-      var KEY = "tc_bulk_settings";
+      var KEY = "tc_suggester_settings_v2";  /* new key: earlier saved choices defaulted to copying the profile */
       function config() {
         return {
           launch_mode: document.querySelector("input[name=mode]:checked").value, user_data_dir: $("udd").value.trim(),
