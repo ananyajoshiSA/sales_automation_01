@@ -31,6 +31,7 @@ from scripts.truecaller.numbers import (
     ROOT,
     check_against_own,
     load_own_numbers,
+    normalize_country,
     parse_phone_numbers,
 )
 
@@ -95,7 +96,7 @@ class TruecallerWebController:
         """Replace the own-number list with the numbers in ``payload`` once a person has confirmed they are ours."""
         if payload.get("confirmed") is not True:
             return False, "Confirm that these are the company's own numbers before saving them.", 0
-        country_code = str(payload.get("country_code") or DEFAULT_COUNTRY_CODE).strip() or DEFAULT_COUNTRY_CODE
+        country_code = normalize_country(str(payload.get("country_code") or DEFAULT_COUNTRY_CODE))
         raw_numbers = payload.get("numbers") or []
         raw_text = "\n".join(str(x) for x in raw_numbers) if isinstance(raw_numbers, list) else str(raw_numbers)
         numbers = parse_phone_numbers(raw_text, country_code)
@@ -134,7 +135,7 @@ class TruecallerWebController:
         target_name = str(payload.get("target_name") or "").strip()
         if not target_name:
             return False, "Enter the name to show in step 2."
-        country_code = str(payload.get("country_code") or DEFAULT_COUNTRY_CODE).strip() or DEFAULT_COUNTRY_CODE
+        country_code = normalize_country(str(payload.get("country_code") or DEFAULT_COUNTRY_CODE))
         raw_numbers = payload.get("numbers") or []
         raw_text = "\n".join(str(x) for x in raw_numbers) if isinstance(raw_numbers, list) else str(raw_numbers)
         numbers = parse_phone_numbers(raw_text, country_code)

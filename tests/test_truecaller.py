@@ -75,3 +75,13 @@ def test_dashboard_csv_upload_reads_numbers_written_with_spaces():
 def test_dashboard_defaults_to_the_separate_chrome_profile():
     page = (PKG / "dashboard.html").read_text(encoding="utf-8")
     assert 'value="dedicated_profile" checked' in page and 'value="defined_profile" checked' not in page
+
+
+def test_country_written_as_india_still_searches_truecaller_india():
+    """A run with the country box set to "india" searched /search/india/918064272120 and found nothing."""
+    from scripts.truecaller.numbers import normalize_country
+
+    for written in ("in", "IN", "India", " india ", "IND", "+91", "91", ""):
+        assert normalize_country(written) == "in"
+    assert parse_phone_numbers("+918064272120\n918064272132", "india") == ["8064272120", "8064272132"]
+    assert normalize_country("us") == "us"

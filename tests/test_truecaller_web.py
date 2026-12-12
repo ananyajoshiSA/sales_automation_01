@@ -175,3 +175,17 @@ def test_only_a_chrome_that_exits_gets_the_close_other_copies_advice(monkeypatch
     monkeypatch.setattr(browser.webdriver, "Chrome", failing("This version of ChromeDriver only supports Chrome 147"))
     with pytest.raises(SessionNotCreatedException, match="only supports Chrome 147"):
         browser.TruecallerAutomator().launch(mode="dedicated_profile", user_data_dir="", profile_directory="Default")
+
+
+def test_run_with_country_india_uses_in_and_ten_digit_numbers(tmp_path):
+    seen = []
+
+    class Recording(FakeAutomator):
+        def suggest_name_for_number(self, number, country_code, **kwargs):
+            seen.append((number, country_code))
+            return ("Dry Run", "", "ok")
+
+    ctrl = _controller(tmp_path, Recording(), own="918064272120\n")  # list saved earlier with the 91 still on
+    _run(ctrl, {"target_name": "x", "numbers": ["+918064272120"], "country_code": "india",
+                "min_delay": 0, "max_delay": 0})
+    assert seen == [("8064272120", "in")]

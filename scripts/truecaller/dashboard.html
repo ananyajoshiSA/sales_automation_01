@@ -1267,8 +1267,9 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
       var rows = [], total = 0, running = false, paused = false, timer = null;
 
       /* number parsing (same rules as parse_phone_numbers) */
+      function normCc(cc) { var c = (cc || "").trim().toLowerCase(); return ({ "ind": "in", "india": "in", "91": "in", "+91": "in" })[c] || c || "in" }
       function parseNumbers(raw, cc) {
-        var out = [], seen = {}, c = (cc || "").trim().toLowerCase();
+        var out = [], seen = {}, c = normCc(cc);
         raw.split(/\r?\n/).forEach(function (l) {
           var t = l.trim(); if (!t || t[0] === "#") return; var d = t.replace(/[^\d+]/g, ""); if (!d) return;
           if (c === "in") { if (d.indexOf("+91") === 0 && d.length === 13) d = d.slice(3); else if (d.indexOf("91") === 0 && d.length === 12) d = d.slice(2); else if (d[0] === "0" && d.length === 11) d = d.slice(1) }
@@ -1283,7 +1284,7 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
       function config() {
         return {
           launch_mode: document.querySelector("input[name=mode]:checked").value, user_data_dir: $("udd").value.trim(),
-          profile_directory: $("profile").value, remote_debug_address: $("debug").value.trim() || "auto", country_code: $("cc").value.trim() || "in",
+          profile_directory: $("profile").value, remote_debug_address: $("debug").value.trim() || "auto", country_code: normCc($("cc").value),
           target_name: $("target").value.trim(), entity_type: $("etype").value, min_delay: Math.max(.5, parseFloat($("dmin").value) || 3),
           max_delay: Math.max(.5, parseFloat($("dmax").value) || 6), skip_if_same: $("skip").checked, dry_run: $("dry").checked
         }
@@ -1362,7 +1363,7 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
       }
       function loadOwnInfo() {
         if (MOCK) { $("ownInfo").textContent = "Mock mode: own-number list not checked."; return }
-        api("/own-numbers?country_code=" + encodeURIComponent($("cc").value.trim() || "in"), "GET").then(function (r) {
+        api("/own-numbers?country_code=" + encodeURIComponent(normCc($("cc").value)), "GET").then(function (r) {
           $("ownInfo").textContent = r.found ? ("Company numbers saved: " + r.count + ". Only these numbers can be run.")
             : "No company numbers saved yet: upload your numbers file below and click Save as our company numbers."
         })
@@ -1371,7 +1372,7 @@ INTEGRATION NOTES (for the agent wiring this into Flask)
         var nums = parseNumbers($("numbers").value, $("cc").value);
         if (!nums.length) { window.alert("Upload or paste the company numbers first."); return }
         if (!window.confirm("Save these " + nums.length + " numbers as our company's own calling numbers?\n\nOnly numbers our company owns and calls from. Never lead or customer numbers.\n\nThis replaces the saved list.")) return;
-        api("/own-numbers", "POST", { numbers: nums, country_code: $("cc").value.trim() || "in", confirmed: true }).then(function (r) {
+        api("/own-numbers", "POST", { numbers: nums, country_code: normCc($("cc").value), confirmed: true }).then(function (r) {
           if (r.ok) { setStatus("Saved " + r.count + " company numbers. You can start the run in step 04."); loadOwnInfo() } else fail(r.error || "Could not save the list.")
         })
       }

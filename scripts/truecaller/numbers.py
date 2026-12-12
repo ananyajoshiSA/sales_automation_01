@@ -14,6 +14,15 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OWN_NUMBERS = ROOT / "data" / "truecaller" / "own_numbers.txt"
 
 
+_COUNTRY_ALIASES = {"in": "in", "ind": "in", "india": "in", "91": "in", "+91": "in"}
+
+
+def normalize_country(country_code: str | None) -> str:
+    """Truecaller's two-letter country in its search address ("in"); "India", "IND", "+91" and "91" all mean "in"."""
+    raw = (country_code or "").strip().lower()
+    return _COUNTRY_ALIASES.get(raw, raw) or "in"
+
+
 def parse_phone_numbers(raw_text: str, country_code: str = "in") -> list[str]:
     """Line-wise numbers, formatting stripped, blanks and ``#`` comments skipped, duplicates dropped.
 
@@ -21,7 +30,7 @@ def parse_phone_numbers(raw_text: str, country_code: str = "in") -> list[str]:
     """
     cleaned: list[str] = []
     seen: set[str] = set()
-    cc = country_code.strip().lower()
+    cc = normalize_country(country_code)
     for line in raw_text.splitlines():
         token = line.strip()
         if not token or token.startswith("#"):
