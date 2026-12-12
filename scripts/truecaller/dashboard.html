@@ -1,0 +1,1479 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Truecaller Name Suggester</title>
+  <!--
+INTEGRATION NOTES (for the agent wiring this into Flask)
+- Styling is lifted from the UDS dashboard so both pages match. Self-contained, no Jinja syntax.
+- Set MOCK = false in the script to use the real backend. With MOCK = true the page simulates everything locally.
+- Endpoints (JSON):
+    GET  /api/tc/profiles?user_data_dir=...  -> { user_data_dir, profiles:[{directory,label}] }
+    POST /api/tc/open        body: config                      -> { ok, error? }  (launch + open_home)
+    POST /api/tc/start       body: config + numbers[]          -> { ok, error? }
+    POST /api/tc/pause | /resume | /stop | /close-browser      -> { ok }
+    GET  /api/tc/own-numbers?country_code=in -> { path, found, count }  (the company's own-number list)
+    GET  /api/tc/state?since=N -> { running, paused, status, progress, attention|null, total_rows, report|null,
+                                    rows:[{number,prev_name,status,details,time_ist}] }  (rows = items from index N on)
+- config keys = AppSettings: launch_mode (defined_profile|dedicated_profile|remote_debug), user_data_dir,
+  profile_directory, remote_debug_address, country_code, target_name, entity_type, min_delay, max_delay, skip_if_same, dry_run.
+- "attention" is a string while the worker is auto-paused for login/captcha, else null.
+- Server re-runs number cleaning (parse_phone_numbers) and refuses any run with a number that is not on the
+  company's own-number list; the page only shows the list's size and the server's refusal.
+-->
+
+  <style>
+    :root {
+      --bg: #f3f6fb;
+      --pn: #fff;
+      --ink: #0b1b33;
+      --ink2: #334a6b;
+      --mu: #5f7391;
+      --ln: #e1e8f2;
+      --ln2: #c9d4e5;
+      --ac: #0087ff;
+      --ac2: #0070d6;
+      --acs: rgba(0, 135, 255, .09);
+      --acr: rgba(0, 135, 255, .35);
+      --ok: #0a7d4f;
+      --okb: rgba(16, 160, 100, .12);
+      --wn: #b45309;
+      --wnb: #fef3c7;
+      --bd: #b42318;
+      --bdb: #fee2e2;
+      --fld: #f7f9fc;
+      --sb: #0a1b33;
+      --sbt: #e8eef9;
+      --sbm: #8aa0c2;
+      --sbl: #1f3354;
+      --sh: 0 1px 2px rgba(11, 27, 51, .05), 0 4px 14px rgba(11, 27, 51, .06);
+      --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+      color-scheme: light
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #08111f;
+      --pn: #0f1c31;
+      --ink: #e6edf8;
+      --ink2: #c1cee4;
+      --mu: #8fa3c4;
+      --ln: #1c2d49;
+      --ln2: #2a4065;
+      --ac: #4da3ff;
+      --ac2: #7bbcff;
+      --acs: rgba(77, 163, 255, .13);
+      --acr: rgba(77, 163, 255, .4);
+      --ok: #4ade9b;
+      --okb: rgba(74, 222, 155, .13);
+      --wn: #fcd34d;
+      --wnb: rgba(245, 158, 11, .14);
+      --bd: #fca5a5;
+      --bdb: rgba(239, 68, 68, .15);
+      --fld: #0b1628;
+      --sb: #050c18;
+      --sbl: #16263f;
+      --sh: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+      color-scheme: dark
+    }
+
+    * {
+      box-sizing: border-box
+    }
+
+    [hidden] {
+      display: none !important
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 14px/1.5 Inter, "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased
+    }
+
+    svg.i {
+      width: 16px;
+      height: 16px;
+      flex: none;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round
+    }
+
+    /* background: fine dot grid with one slow drifting glow */
+    .bgx {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 260px;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden
+    }
+
+    .dots {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(color-mix(in srgb, var(--ac) 52%, transparent) 1.1px, transparent 1.5px);
+      background-size: 26px 26px;
+      -webkit-mask-image: radial-gradient(ellipse at 50% 42%, #000 12%, transparent 78%);
+      mask-image: radial-gradient(ellipse at 50% 42%, #000 12%, transparent 78%);
+      opacity: .9
+    }
+
+    .glow {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 46vmax;
+      height: 46vmax;
+      border-radius: 50%;
+      background: radial-gradient(circle, color-mix(in srgb, var(--ac) 20%, transparent), transparent 68%);
+      animation: drift 40s ease-in-out infinite alternate;
+      will-change: transform
+    }
+
+    @keyframes drift {
+      from {
+        transform: translate(-8vw, -6vh)
+      }
+
+      to {
+        transform: translate(34vw, 46vh)
+      }
+    }
+
+    /* background: soft ring ripples pulsing out from the top-right, like an incoming call */
+    .ripples {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 260px;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden
+    }
+
+    .ripples::before {
+      content: "";
+      position: absolute;
+      top: -8%;
+      right: -6%;
+      width: 46vmax;
+      height: 46vmax;
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--acs), transparent 65%)
+    }
+
+    .rc {
+      position: absolute;
+      top: 96px;
+      right: 76px;
+      width: 0;
+      height: 0
+    }
+
+    .ripples i {
+      position: absolute;
+      top: -65px;
+      left: -65px;
+      width: 130px;
+      height: 130px;
+      border-radius: 50%;
+      border: 1.5px solid var(--ac);
+      opacity: 0;
+      transform: scale(.55);
+      animation: ripple 12s cubic-bezier(.2, .5, .3, 1) infinite
+    }
+
+    .ripples i:nth-child(2) {
+      animation-delay: -3s
+    }
+
+    .ripples i:nth-child(3) {
+      animation-delay: -6s
+    }
+
+    .ripples i:nth-child(4) {
+      animation-delay: -9s
+    }
+
+    @keyframes ripple {
+      0% {
+        opacity: 0;
+        transform: scale(.55)
+      }
+
+      12% {
+        opacity: .28
+      }
+
+      100% {
+        opacity: 0;
+        transform: scale(9)
+      }
+    }
+
+    .pd {
+      position: absolute;
+      top: -36px;
+      left: -36px;
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: color-mix(in srgb, var(--ac) 16%, transparent);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--ac) 22%, transparent)
+    }
+
+    .pd svg {
+      width: 30px;
+      height: 30px;
+      fill: var(--ac);
+      opacity: .85;
+      transform-origin: 50% 50%;
+      animation: phring 4s ease-in-out infinite
+    }
+
+    @keyframes phring {
+
+      0%,
+      62%,
+      100% {
+        transform: rotate(0)
+      }
+
+      68% {
+        transform: rotate(-14deg)
+      }
+
+      74% {
+        transform: rotate(12deg)
+      }
+
+      80% {
+        transform: rotate(-10deg)
+      }
+
+      86% {
+        transform: rotate(8deg)
+      }
+
+      92% {
+        transform: rotate(0)
+      }
+    }
+
+    /* sidebar */
+    .side {
+      position: fixed;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 260px;
+      background: var(--sb);
+      color: var(--sbt);
+      padding: 26px 22px;
+      display: flex;
+      flex-direction: column;
+      z-index: 5
+    }
+
+    .sbrand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font: 600 11px var(--mono);
+      letter-spacing: .18em;
+      color: var(--sbm)
+    }
+
+    .slogo {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: #0087ff;
+      color: #fff;
+      display: grid;
+      place-items: center
+    }
+
+    .side h1 {
+      font-size: 20px;
+      margin: 28px 0 6px;
+      font-weight: 650;
+      letter-spacing: -.01em
+    }
+
+    .sdesc {
+      margin: 0 0 26px;
+      color: var(--sbm);
+      font-size: 13px
+    }
+
+    .nav {
+      display: flex;
+      flex-direction: column;
+      position: relative
+    }
+
+    .nav::before {
+      content: "";
+      position: absolute;
+      left: 15px;
+      top: 20px;
+      bottom: 20px;
+      width: 1px;
+      background: var(--sbl)
+    }
+
+    .nav a {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      padding: 9px 0;
+      color: var(--sbm);
+      text-decoration: none;
+      position: relative
+    }
+
+    .nav b {
+      width: 31px;
+      height: 31px;
+      border-radius: 50%;
+      border: 1px solid var(--sbl);
+      background: var(--sb);
+      display: grid;
+      place-items: center;
+      font: 500 11px var(--mono);
+      flex: none
+    }
+
+    .nav i {
+      display: block;
+      font-style: normal;
+      font-size: 14px;
+      color: var(--sbt);
+      opacity: .8
+    }
+
+    .nav small {
+      font-size: 12px
+    }
+
+    .nav a:hover i {
+      opacity: 1
+    }
+
+    .nav a.on b {
+      border-color: #4da3ff;
+      color: #4da3ff
+    }
+
+    .nav a.on i {
+      opacity: 1;
+      font-weight: 600
+    }
+
+    .nav a:focus-visible {
+      outline: 2px solid var(--ac);
+      outline-offset: 2px;
+      border-radius: 8px
+    }
+
+    .sfoot {
+      margin-top: auto;
+      padding-top: 16px;
+      border-top: 1px solid var(--sbl);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--sbm)
+    }
+
+    .ibtn {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--sbl);
+      background: transparent;
+      color: var(--sbt);
+      display: grid;
+      place-items: center;
+      cursor: pointer
+    }
+
+    .ibtn:hover {
+      border-color: var(--ac)
+    }
+
+    /* main */
+    .main {
+      margin-left: 260px;
+      position: relative;
+      z-index: 1;
+      padding: 36px 24px 60px
+    }
+
+    .col {
+      max-width: 740px;
+      margin: 0 auto
+    }
+
+    .stp {
+      margin-bottom: 34px;
+      scroll-margin-top: 24px
+    }
+
+    .shead {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      margin-bottom: 10px
+    }
+
+    .eb {
+      font: 500 10.5px var(--mono);
+      letter-spacing: .14em;
+      text-transform: uppercase;
+      color: var(--ac)
+    }
+
+    .stp h2 {
+      margin: 4px 0 2px;
+      font-size: 17px;
+      font-weight: 650;
+      letter-spacing: -.01em
+    }
+
+    .help {
+      margin: 0;
+      color: var(--mu);
+      font-size: 13px
+    }
+
+    .card {
+      background: var(--pn);
+      border: 1px solid var(--ln);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: var(--sh)
+    }
+
+    .b {
+      font: 600 11px var(--mono);
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: var(--mu)
+    }
+
+    .b.g {
+      color: var(--ok)
+    }
+
+    .b.w {
+      color: var(--wn)
+    }
+
+    label.l {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink2);
+      margin-bottom: 6px
+    }
+
+    input,
+    select,
+    textarea,
+    button {
+      font: inherit;
+      color: var(--ink)
+    }
+
+    input[type=text],
+    input[type=number],
+    select,
+    textarea {
+      width: 100%;
+      background: var(--fld);
+      border: 1px solid var(--ln2);
+      border-radius: 8px;
+      padding: 9px 12px;
+      min-height: 40px
+    }
+
+    textarea {
+      font: 13px/1.6 var(--mono);
+      min-height: 190px;
+      resize: vertical
+    }
+
+    input::placeholder,
+    textarea::placeholder {
+      color: var(--mu);
+      opacity: .7
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      outline: none;
+      border-color: var(--ac);
+      box-shadow: 0 0 0 3px var(--acs)
+    }
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      min-height: 38px;
+      border-radius: 8px;
+      border: 1px solid var(--ln2);
+      background: var(--pn);
+      cursor: pointer;
+      font-weight: 500;
+      font-size: 13px
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--ac)
+    }
+
+    button:disabled {
+      opacity: .45;
+      cursor: not-allowed
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--ac);
+      outline-offset: 2px
+    }
+
+    button.p {
+      background: var(--ac);
+      border-color: var(--ac);
+      color: #fff
+    }
+
+    :root[data-theme="dark"] button.p {
+      color: #04142b
+    }
+
+    button.p:hover:not(:disabled) {
+      background: var(--ac2);
+      border-color: var(--ac2)
+    }
+
+    button.q {
+      border-color: transparent;
+      background: transparent;
+      color: var(--ink2)
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center
+    }
+
+    .sp {
+      flex: 1
+    }
+
+    .sq {
+      width: 38px;
+      padding: 0;
+      justify-content: center
+    }
+
+    .tiles {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 10px;
+      margin-top: 14px
+    }
+
+    .tile {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border: 1px solid var(--ln);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
+      color: var(--ink2);
+      cursor: pointer
+    }
+
+    .sw {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 34px;
+      height: 20px;
+      border-radius: 99px;
+      background: var(--ln2);
+      position: relative;
+      cursor: pointer;
+      flex: none;
+      padding: 0;
+      min-height: 0;
+      border: none;
+      transition: background .2s
+    }
+
+    .sw::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+      transition: transform .2s
+    }
+
+    .sw:checked {
+      background: var(--ac)
+    }
+
+    .sw:checked::after {
+      transform: translateX(14px)
+    }
+
+    .sw:focus-visible {
+      outline: 2px solid var(--ac);
+      outline-offset: 2px
+    }
+
+    details.adv {
+      margin-top: 14px;
+      border-top: 1px solid var(--ln);
+      padding-top: 12px
+    }
+
+    details.adv summary {
+      cursor: pointer;
+      color: var(--ink2);
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      list-style: none
+    }
+
+    details.adv summary::-webkit-details-marker {
+      display: none
+    }
+
+    details.adv summary svg {
+      transition: transform .2s
+    }
+
+    details.adv[open] summary svg {
+      transform: rotate(180deg)
+    }
+
+    details.adv[open] summary {
+      margin-bottom: 14px
+    }
+
+    .form {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px
+    }
+
+    .seg {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px
+    }
+
+    .seg label {
+      position: relative
+    }
+
+    .seg input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none
+    }
+
+    .seg span {
+      display: block;
+      padding: 10px 12px;
+      border: 1px solid var(--ln);
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--mu);
+      cursor: pointer
+    }
+
+    .seg b {
+      display: block;
+      font-size: 13px;
+      color: var(--ink);
+      margin-bottom: 2px
+    }
+
+    .seg input:checked+span {
+      border-color: var(--ac);
+      background: var(--acs)
+    }
+
+    .seg input:focus-visible+span {
+      box-shadow: 0 0 0 3px var(--acr)
+    }
+
+    .prog {
+      display: flex;
+      justify-content: space-between;
+      font: 500 10.5px var(--mono);
+      letter-spacing: .12em;
+      color: var(--mu);
+      margin: 16px 0 6px
+    }
+
+    .bar {
+      height: 6px;
+      border-radius: 99px;
+      background: var(--ln);
+      overflow: hidden
+    }
+
+    .bar i {
+      display: block;
+      height: 100%;
+      width: 0;
+      background: var(--ac);
+      border-radius: 99px;
+      transition: width .3s
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 16px
+    }
+
+    .stat {
+      border-left: 2px solid var(--ln2);
+      padding-left: 10px
+    }
+
+    .stat:first-child {
+      border-color: var(--ac)
+    }
+
+    .stat span {
+      font-size: 12px;
+      color: var(--mu)
+    }
+
+    .stat b {
+      display: block;
+      font-size: 22px;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums
+    }
+
+    .alrt {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      background: var(--wnb);
+      color: var(--wn);
+      border: 1px solid var(--wn);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 14px;
+      font-size: 13px;
+      font-weight: 500
+    }
+
+    .empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 46px 16px;
+      text-align: center;
+      color: var(--mu);
+      font-size: 13px
+    }
+
+    .empty svg {
+      width: 26px;
+      height: 26px;
+      opacity: .7
+    }
+
+    .empty b {
+      color: var(--ink);
+      font-weight: 500;
+      font-size: 13px
+    }
+
+    .tw {
+      max-height: 420px;
+      overflow: auto;
+      margin: -18px;
+      border-radius: 12px
+    }
+
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 13px
+    }
+
+    th,
+    td {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--ln);
+      text-align: left;
+      vertical-align: middle
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--fld);
+      color: var(--mu);
+      font: 500 10.5px var(--mono);
+      letter-spacing: .1em;
+      text-transform: uppercase
+    }
+
+    tr:last-child td {
+      border-bottom: none
+    }
+
+    td.mono {
+      font: 12px var(--mono)
+    }
+
+    td.wrap {
+      color: var(--ink2);
+      min-width: 200px
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--ln);
+      color: var(--ink2);
+      white-space: nowrap
+    }
+
+    .pill.g {
+      background: var(--okb);
+      color: var(--ok)
+    }
+
+    .pill.w {
+      background: var(--wnb);
+      color: var(--wn)
+    }
+
+    .pill.r {
+      background: var(--bdb);
+      color: var(--bd)
+    }
+
+    .note {
+      color: var(--mu);
+      font-size: 12px;
+      margin-top: 8px
+    }
+
+    /* staggered entrance: each step fades in and slides up in turn */
+    @keyframes rise {
+      from {
+        opacity: 0;
+        transform: translateY(14px)
+      }
+
+      to {
+        opacity: 1;
+        transform: none
+      }
+    }
+
+    .stp {
+      animation: rise .55s cubic-bezier(.2, .7, .2, 1) both
+    }
+
+    .stp:nth-of-type(1) {
+      animation-delay: .05s
+    }
+
+    .stp:nth-of-type(2) {
+      animation-delay: .18s
+    }
+
+    .stp:nth-of-type(3) {
+      animation-delay: .31s
+    }
+
+    .stp:nth-of-type(4) {
+      animation-delay: .44s
+    }
+
+    .stp:nth-of-type(5) {
+      animation-delay: .57s
+    }
+
+    @media(max-width:900px) {
+      .side {
+        position: static;
+        width: auto;
+        padding: 18px 16px
+      }
+
+      .ripples {
+        left: 0
+      }
+
+      .bgx {
+        left: 0
+      }
+
+      .rc {
+        top: 60px;
+        right: 40px
+      }
+
+      .main {
+        margin-left: 0;
+        padding: 20px 14px 50px
+      }
+
+      .nav {
+        flex-direction: row;
+        gap: 6px;
+        overflow-x: auto
+      }
+
+      .nav::before {
+        display: none
+      }
+
+      .nav small,
+      .sfoot span {
+        display: none
+      }
+
+      .sfoot {
+        margin-top: 14px;
+        justify-content: flex-end
+      }
+
+      .side h1 {
+        margin-top: 16px
+      }
+
+      .sdesc {
+        margin-bottom: 14px
+      }
+
+      .stats {
+        grid-template-columns: repeat(2, 1fr)
+      }
+    }
+
+    @media(prefers-reduced-motion:reduce) {
+
+      .bar i,
+      .sw::after {
+        transition: none
+      }
+
+      .stp {
+        animation: none
+      }
+
+      .ripples i {
+        animation: none;
+        display: none
+      }
+
+      .pd svg {
+        animation: none
+      }
+
+      .glow {
+        animation: none
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-card" viewBox="0 0 24 24">
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <circle cx="9" cy="11" r="2" />
+      <path d="M6 16c.6-1.6 1.7-2.2 3-2.2s2.4.6 3 2.2M15 10h3M15 14h3" />
+    </symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24">
+      <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </symbol>
+    <symbol id="i-power" viewBox="0 0 24 24">
+      <path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0" />
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24">
+      <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+      <path d="M21 3v5h-5" />
+    </symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24">
+      <path d="m6 9 6 6 6-6" />
+    </symbol>
+    <symbol id="i-up" viewBox="0 0 24 24">
+      <path d="M12 15V3M7 8l5-5 5 5M5 21h14" />
+    </symbol>
+    <symbol id="i-down" viewBox="0 0 24 24">
+      <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24">
+      <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+      <polygon points="6 3 20 12 6 21 6 3" />
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+      <rect x="6" y="4" width="4" height="16" rx="1" />
+      <rect x="14" y="4" width="4" height="16" rx="1" />
+    </symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24">
+      <rect x="5" y="5" width="14" height="14" rx="2" />
+    </symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24">
+      <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+      <path d="M12 9v4M12 17h.01" />
+    </symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24">
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+    </symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </symbol>
+  </svg>
+  <div class="bgx" aria-hidden="true">
+    <div class="dots"></div>
+    <div class="glow"></div>
+  </div>
+  <div class="ripples" aria-hidden="true">
+    <div class="rc"><i></i><i></i><i></i><i></i><span class="pd"><svg viewBox="0 0 24 24">
+          <path
+            d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+        </svg></span></div>
+  </div>
+  <aside class="side">
+    <div class="sbrand"><span class="slogo"><svg class="i">
+          <use href="#i-card" />
+        </svg></span>TRUECALLER</div>
+    <h1>Name Suggester</h1>
+    <p class="sdesc">Set the name Truecaller shows for your phone numbers, in four steps.</p>
+    <nav class="nav" aria-label="Steps">
+      <a href="#s1" class="on"><b>01</b><span><i>Open Chrome</i><small>Profile and sign-in</small></span></a>
+      <a href="#s2"><b>02</b><span><i>Name to show</i><small>Options and skip rules</small></span></a>
+      <a href="#s3"><b>03</b><span><i>Phone numbers</i><small>Paste or upload a list</small></span></a>
+      <a href="#s4"><b>04</b><span><i>Run</i><small>Start and watch results</small></span></a>
+    </nav>
+    <div class="sfoot"><span>Appearance</span><button id="th" class="ibtn" aria-label="Toggle light or dark theme"><svg
+          class="i">
+          <use href="#i-moon" />
+        </svg></button></div>
+  </aside>
+
+  <main class="main">
+    <div class="col">
+
+      <section class="stp" id="s1">
+        <div class="eb">Step 01</div>
+        <h2>Open Truecaller in Chrome</h2>
+        <p class="help" style="margin-bottom:10px">Pick the Chrome profile you use for Truecaller, open it, and sign in
+          to Truecaller in the window that appears.</p>
+        <div class="card">
+          <label class="l" for="profile">Chrome profile</label>
+          <div class="row" style="flex-wrap:nowrap"><select id="profile" style="flex:1"></select><button id="refresh"
+              class="sq" aria-label="Reload profile list" title="Reload profile list"><svg class="i">
+                <use href="#i-refresh" />
+              </svg></button></div>
+          <div class="row" style="margin-top:14px"><button id="openTc" class="p"><svg class="i">
+                <use href="#i-ext" />
+              </svg>Open Truecaller</button><button id="closeBrowser"><svg class="i">
+                <use href="#i-power" />
+              </svg>Close Chrome</button></div>
+          <details class="adv">
+            <summary><svg class="i">
+                <use href="#i-chev" />
+              </svg>Advanced connection options</summary>
+            <div class="seg" role="radiogroup" aria-label="How to open Chrome">
+              <label><input type="radio" name="mode" value="defined_profile" checked><span><b>Use my Chrome
+                    profile</b>Recommended. Keeps your login.</span></label>
+              <label><input type="radio" name="mode" value="dedicated_profile"><span><b>Separate profile</b>Works while
+                  your own Chrome is open.</span></label>
+              <label><input type="radio" name="mode" value="remote_debug"><span><b>Connect to running Chrome</b>Needs a
+                  debug port.</span></label>
+            </div>
+            <div class="form">
+              <div style="grid-column:1/-1"><label class="l" for="udd">Chrome data folder</label><input type="text"
+                  id="udd" placeholder="Auto-detected Chrome User Data folder"></div>
+              <div><label class="l" for="debug">Debug address</label><input type="text" id="debug"
+                  placeholder="auto or 127.0.0.1:9222"></div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="stp" id="s2">
+        <div class="eb">Step 02</div>
+        <h2>Choose the name to show</h2>
+        <p class="help" style="margin-bottom:10px">This name is suggested to Truecaller for every number in your list.
+        </p>
+        <div class="card">
+          <label class="l" for="target">Name</label><input type="text" id="target"
+            value="addictive learning technology">
+          <div class="tiles">
+            <label class="tile"><span>Skip numbers that already show this name</span><input type="checkbox" class="sw"
+                id="skip" checked></label>
+            <label class="tile"><span>Test run: fill the form but don't submit</span><input type="checkbox" class="sw"
+                id="dry" checked></label>
+          </div>
+          <details class="adv">
+            <summary><svg class="i">
+                <use href="#i-chev" />
+              </svg>More options</summary>
+            <div class="form">
+              <div><label class="l" for="cc">Country code</label><input type="text" id="cc" value="in"></div>
+              <div><label class="l" for="etype">Suggest as</label><select id="etype">
+                  <option>Auto (Business if available)</option>
+                  <option>Business</option>
+                  <option>Person</option>
+                </select></div>
+              <div><label class="l" for="dmin">Wait between numbers (seconds)</label>
+                <div class="row" style="flex-wrap:nowrap"><input type="number" id="dmin" min="0.5" step="0.5"
+                    value="3.0" aria-label="Shortest wait"><span class="help">to</span><input type="number" id="dmax"
+                    min="0.5" step="0.5" value="6.0" aria-label="Longest wait"></div>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="stp" id="s3">
+        <div class="eb">Step 03</div>
+        <div class="shead" style="margin-bottom:10px">
+          <div>
+            <h2>Add phone numbers</h2>
+            <p class="help">Type or paste one number per line, or upload a .txt or .csv file. Only the company's own
+              numbers are accepted.</p>
+            <p class="help" id="ownInfo">Checking the list of our own numbers...</p>
+          </div><span class="b" id="count" aria-live="polite">0 numbers</span>
+        </div>
+        <div class="card">
+          <textarea id="numbers" spellcheck="false" aria-label="Phone numbers, one per line"
+            placeholder="9876543210&#10;9123456780"></textarea>
+          <div class="row" style="margin-top:12px"><button id="load"><svg class="i">
+                <use href="#i-up" />
+              </svg>Upload file</button><button id="clean" class="q">Remove duplicates</button><button id="clear"
+              class="q"><svg class="i">
+                <use href="#i-trash" />
+              </svg>Clear</button></div>
+          <input type="file" id="file" accept=".txt,.csv" hidden>
+        </div>
+      </section>
+
+      <section class="stp" id="s4">
+        <div class="eb">Step 04</div>
+        <div class="shead" style="margin-bottom:10px">
+          <div>
+            <h2>Start and watch the results</h2>
+            <p class="help" id="status">Not started yet.</p>
+          </div><span class="b" id="mode">Ready</span>
+        </div>
+        <div class="card">
+          <div class="row"><button id="start" class="p"><svg class="i">
+                <use href="#i-play" />
+              </svg>Start</button><button id="pause" disabled><svg class="i">
+                <use href="#i-pause" />
+              </svg><span id="pauseTxt">Pause</span></button><button id="stop" disabled><svg class="i">
+                <use href="#i-stop" />
+              </svg>Stop</button></div>
+          <div class="alrt" id="attn" hidden><svg class="i">
+              <use href="#i-alert" />
+            </svg><span id="attnText"></span><span class="sp"></span><button id="attnResume">Done, continue</button>
+          </div>
+          <div class="prog"><span>PROGRESS</span><span id="prog">0 of 0</span></div>
+          <div class="bar" role="progressbar" aria-label="Run progress"><i id="mDone"></i></div>
+          <div class="stats">
+            <div class="stat"><span>Updated</span><b id="kOk">0</b></div>
+            <div class="stat"><span>Skipped</span><b id="kSkip">0</b></div>
+            <div class="stat"><span>Failed</span><b id="kFail">0</b></div>
+            <div class="stat"><span>Needs you</span><b id="kAttn">0</b></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="stp" id="s5">
+        <div class="eb">Results</div>
+        <div class="shead" style="margin-bottom:10px">
+          <div>
+            <h2>Suggestions log</h2>
+            <p class="help" id="sum">Nothing has run yet.</p>
+          </div><button id="export"><svg class="i">
+              <use href="#i-down" />
+            </svg>Download CSV</button>
+        </div>
+        <div class="card" id="resBox"></div>
+        <p class="note">Keep the Chrome window open while a run is active.</p>
+      </section>
+
+    </div>
+  </main>
+  <script>
+    (function () {
+      "use strict";
+      var MOCK = false, API = "/api/tc", POLL_MS = 1000;   /* MOCK=false -> real Flask backend */
+      var $ = function (i) { return document.getElementById(i) };
+      var rows = [], total = 0, running = false, paused = false, timer = null;
+
+      /* number parsing (same rules as parse_phone_numbers) */
+      function parseNumbers(raw, cc) {
+        var out = [], seen = {}, c = (cc || "").trim().toLowerCase();
+        raw.split(/\r?\n/).forEach(function (l) {
+          var t = l.trim(); if (!t || t[0] === "#") return; var d = t.replace(/[^\d+]/g, ""); if (!d) return;
+          if (c === "in") { if (d.indexOf("+91") === 0 && d.length === 13) d = d.slice(3); else if (d.indexOf("91") === 0 && d.length === 12) d = d.slice(2); else if (d[0] === "0" && d.length === 11) d = d.slice(1) }
+          else d = d.replace(/^\++/, "");
+          if (d && !seen[d]) { seen[d] = 1; out.push(d) }
+        }); return out
+      }
+      function updateCount() { var n = parseNumbers($("numbers").value, $("cc").value).length; $("count").textContent = n + (n === 1 ? " number" : " numbers") }
+
+      /* settings */
+      var KEY = "tc_bulk_settings";
+      function config() {
+        return {
+          launch_mode: document.querySelector("input[name=mode]:checked").value, user_data_dir: $("udd").value.trim(),
+          profile_directory: $("profile").value, remote_debug_address: $("debug").value.trim() || "auto", country_code: $("cc").value.trim() || "in",
+          target_name: $("target").value.trim(), entity_type: $("etype").value, min_delay: Math.max(.5, parseFloat($("dmin").value) || 3),
+          max_delay: Math.max(.5, parseFloat($("dmax").value) || 6), skip_if_same: $("skip").checked, dry_run: $("dry").checked
+        }
+      }
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(config())) } catch (e) { } }
+      function restore() {
+        var s = null; try { s = JSON.parse(localStorage.getItem(KEY) || "null") } catch (e) { } if (!s) return;
+        var m = document.querySelector("input[name=mode][value=" + s.launch_mode + "]"); if (m) m.checked = true;
+        $("udd").value = s.user_data_dir || ""; $("debug").value = s.remote_debug_address || "auto"; $("cc").value = s.country_code || "in";
+        $("target").value = s.target_name || $("target").value; $("etype").value = s.entity_type || $("etype").value;
+        $("dmin").value = s.min_delay; $("dmax").value = s.max_delay; $("skip").checked = !!s.skip_if_same; $("dry").checked = !!s.dry_run;
+        $("profile").setAttribute("data-want", s.profile_directory || "")
+      }
+
+      /* api layer */
+      function api(p, method, body) {
+        if (MOCK) return mock(p, method, body);
+        var o = { method: method || "GET", headers: { "Content-Type": "application/json" } }; if (body) o.body = JSON.stringify(body);
+        return fetch(API + p, o).then(function (r) { return r.json().catch(function () { return {} }).then(function (j) { if (!r.ok && !j.error) j.error = "Request failed (" + r.status + ")"; return j }) })
+      }
+
+      /* ui */
+      function setStatus(t) { $("status").textContent = t }
+      function setMode(label, cls) { var m = $("mode"); m.textContent = label; m.className = "b " + (cls || "") }
+      function setRunning(r) {
+        running = r; $("start").disabled = r; $("pause").disabled = !r; $("stop").disabled = !r;
+        if (!r) { paused = false; $("pauseTxt").textContent = "Pause"; setMode("Ready", "") } else setMode("Running", "g"); $("mode").id = "mode"
+      }
+      function badge(s) {
+        var c = "", l = "Failed";
+        if (/^Updated \(Unconfirmed\)/.test(s)) { c = "w"; l = "Sent, check Chrome" }
+        else if (/^Updated$/.test(s)) { c = "g"; l = "Done" }
+        else if (/^Dry Run/.test(s)) { c = "g"; l = "Test OK" }
+        else if (/^Skipped/.test(s)) { l = "Skipped" }
+        else if (/^Needs Attention/.test(s)) { c = "w"; l = "Needs you" }
+        else if (/^Not Found/.test(s)) { c = "r"; l = "Not found" }
+        else c = "r";
+        var b = document.createElement("span"); b.className = "pill " + c; b.textContent = l; b.title = s; return b
+      }
+      function renderKpis() {
+        var ok = 0, skip = 0, fail = 0, attn = 0;
+        rows.forEach(function (r) { var s = r.status; if (/^Updated|^Dry Run/.test(s)) ok++; else if (/^Skipped/.test(s)) skip++; else if (/^Needs Attention/.test(s)) attn++; else fail++ });
+        var pct = total ? Math.min(100, rows.length / total * 100) : 0; $("mDone").style.width = pct + "%";
+        $("kOk").textContent = ok; $("kSkip").textContent = skip; $("kFail").textContent = fail; $("kAttn").textContent = attn;
+        $("prog").textContent = rows.length + " of " + total;
+        $("sum").textContent = rows.length ? (rows.length + " of " + total + " numbers processed.") : "Nothing has run yet."
+      }
+      function renderRows() {
+        var box = $("resBox");
+        if (!rows.length) { box.innerHTML = '<div class="empty"><svg class="i"><use href="#i-folder"/></svg><b>No results yet</b>Each number and its outcome will appear here as the run progresses.</div>'; return }
+        var tw = document.createElement("div"); tw.className = "tw"; var t = document.createElement("table");
+        t.innerHTML = "<thead><tr><th>Number</th><th>Old Name</th><th>Result</th><th>Note</th></tr></thead>";
+        var tb = document.createElement("tbody");
+        rows.forEach(function (r) {
+          var tr = document.createElement("tr");
+          var a = document.createElement("td"); a.className = "mono"; a.textContent = r.number;
+          var old = document.createElement("td");
+          if (r.prev_name) { old.textContent = r.prev_name } else { old.textContent = "—"; old.style.color = "var(--mu)" }
+          var c = document.createElement("td"); c.appendChild(badge(r.status));
+          var d = document.createElement("td"); d.className = "wrap"; d.textContent = r.details || "";
+          tr.append(a, old, c, d); tb.appendChild(tr)
+        });
+        t.appendChild(tb); tw.appendChild(t); box.innerHTML = ""; box.appendChild(tw); tw.scrollTop = tw.scrollHeight
+      }
+      function showAttn(msg) { $("attn").hidden = !msg; if (msg) $("attnText").textContent = msg }
+      function fail(m) { setStatus(m); window.alert(m) }
+
+      /* actions */
+      function loadProfiles() {
+        var want = $("profile").getAttribute("data-want") || "";
+        return api("/profiles?user_data_dir=" + encodeURIComponent($("udd").value.trim()), "GET").then(function (r) {
+          if (r.user_data_dir && !$("udd").value.trim()) $("udd").value = r.user_data_dir;
+          var sel = $("profile"); sel.innerHTML = ""; (r.profiles || []).forEach(function (p) { var o = document.createElement("option"); o.value = p.directory; o.textContent = p.label; sel.appendChild(o) });
+          if (want) sel.value = want; if (!sel.value && sel.options.length) sel.selectedIndex = 0
+        })
+      }
+      function loadOwnInfo() {
+        if (MOCK) { $("ownInfo").textContent = "Mock mode: own-number list not checked."; return }
+        api("/own-numbers?country_code=" + encodeURIComponent($("cc").value.trim() || "in"), "GET").then(function (r) {
+          $("ownInfo").textContent = r.found ? ("Our own-number list has " + r.count + " numbers (" + r.path + "). Numbers not on it are refused.")
+            : ("The list of our own numbers was not found at " + r.path + ". Create it before starting a run.")
+        })
+      }
+      function openTc() {
+        save(); setStatus("Launching Chrome. The first sync can take a few seconds.");
+        api("/open", "POST", config()).then(function (r) { if (r.ok) setStatus("Truecaller is open in Chrome. Sign in if needed, then start the run."); else fail(r.error || "Could not start or connect to Chrome.") })
+      }
+      function start() {
+        var cfg = config();
+        if (!cfg.target_name) { window.alert("Enter the name to show in step 2."); return }
+        var nums = parseNumbers($("numbers").value, cfg.country_code); if (!nums.length) { window.alert("Add at least one phone number."); return }
+        if (cfg.max_delay < cfg.min_delay) cfg.max_delay = cfg.min_delay;
+        save(); rows = []; total = nums.length; renderRows(); renderKpis(); showAttn(null); cfg.numbers = nums; setStatus("Starting...");
+        api("/start", "POST", cfg).then(function (r) { if (!r.ok) { fail(r.error || "Could not start the run."); return } setRunning(true); poll() })
+      }
+      function togglePause() {
+        api(paused ? "/resume" : "/pause", "POST").then(function () {
+          paused = !paused; $("pauseTxt").textContent = paused ? "Resume" : "Pause";
+          setMode(paused ? "Paused" : "Running", paused ? "w" : "g"); setStatus(paused ? "Paused. Click Resume to continue." : "Resuming...")
+        })
+      }
+      function poll() {
+        clearTimeout(timer);
+        api("/state?since=" + rows.length, "GET").then(function (s) {
+          if ((s.rows || []).length) { s.rows.forEach(function (r) { rows.push(r) }); renderRows() }
+          renderKpis(); if (s.status) setStatus(s.status); showAttn(s.attention);
+          paused = !!s.paused; $("pauseTxt").textContent = paused ? "Resume" : "Pause";
+          if (s.running) { setMode(s.attention ? "Needs attention" : paused ? "Paused" : "Running", s.attention || paused ? "w" : "g"); timer = setTimeout(poll, POLL_MS) }
+          else setRunning(false)
+        }).catch(function () { timer = setTimeout(poll, POLL_MS * 3) })
+      }
+      function exportCsv() {
+        if (!rows.length) { window.alert("Run a batch first to generate results."); return }
+        var cols = ["number", "prev_name", "status", "details", "time_ist"];
+        var esc = function (v) { v = String(v == null ? "" : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v };
+        var csv = [cols.join(",")].concat(rows.map(function (r) { return cols.map(function (c) { return esc(r[c]) }).join(",") })).join("\r\n");
+        var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+        a.download = "truecaller_suggestions_" + new Date(Date.now() + 19800000).toISOString().replace(/[-:T]/g, "").slice(0, 14) + "_IST.csv"; document.body.appendChild(a); a.click(); a.remove()
+      }
+      function loadFile(f) {
+        if (!f) return; var rd = new FileReader(); rd.onload = function () {
+          var t = String(rd.result || "");
+          if (/\.csv$/i.test(f.name)) { var o = []; t.split(/\r?\n/).forEach(function (l) { var c = l.split(","); for (var i = 0; i < c.length; i++) { if (/\d{7,}/.test(c[i])) { o.push(c[i].trim().replace(/^"|"$/g, "")); break } } }); t = o.join("\n") }
+          $("numbers").value = t; updateCount()
+        }; rd.readAsText(f)
+      }
+
+      /* mock backend (MOCK=true only) */
+      var M = { run: false, paused: false, rows: [], total: 0, status: "", attn: null, timer: null };
+      function mock(path, method, body) {
+        var p = path.split("?")[0]; var done = function (v) { return new Promise(function (r) { setTimeout(function () { r(v) }, 150) }) };
+        if (p === "/profiles") return done({ user_data_dir: "C:\\Users\\you\\AppData\\Local\\Google\\Chrome\\User Data", profiles: [{ directory: "Default", label: "Default — Person 1" }, { directory: "Profile 1", label: "Profile 1 — Work [you@company.com]" }] });
+        if (p === "/open" || p === "/close-browser") return done({ ok: true });
+        if (p === "/pause") { M.paused = true; return done({ ok: true }) }
+        if (p === "/resume") { M.paused = false; M.attn = null; return done({ ok: true }) }
+        if (p === "/stop") { M.run = false; clearTimeout(M.timer); M.status = "Stopped by user."; return done({ ok: true }) }
+        if (p === "/start") {
+          M = { run: true, paused: false, rows: [], total: body.numbers.length, status: "Starting...", attn: null, timer: null }; var i = 0;
+          var step = function () {
+            if (!M.run) return; if (M.paused) { M.timer = setTimeout(step, 400); return }
+            if (i >= M.total) { M.run = false; M.status = "Completed " + M.rows.length + " number(s)."; return }
+            var n = body.numbers[i++], x = Math.random(), st = "Updated", prev = "Unknown", det = "Suggested '" + body.target_name + "' successfully.";
+            if (body.dry_run) { st = "Dry Run"; det = "Filled '" + body.target_name + "' (Submit not clicked)." }
+            else if (x > .9) { st = "Not Found / No Suggest Button"; prev = ""; det = "No profile result." }
+            else if (x > .8 && body.skip_if_same) { st = "Skipped (Already Matches)"; prev = body.target_name; det = "Current name already matches." }
+            M.rows.push({ number: n, prev_name: prev, status: st, details: det, time_ist: new Date(Date.now() + 19800000).toISOString().replace("T", " ").slice(0, 19) });
+            M.status = "Processing " + i + "/" + M.total + ": " + n; M.timer = setTimeout(step, 900)
+          };
+          M.timer = setTimeout(step, 600); return done({ ok: true })
+        }
+        if (p === "/state") {
+          var since = parseInt(path.split("since=")[1] || "0", 10) || 0;
+          return done({ running: M.run, paused: M.paused, status: M.status, attention: M.attn, progress: M.total ? M.rows.length / M.total * 100 : 0, total_rows: M.rows.length, rows: M.rows.slice(since) })
+        }
+        return done({})
+      }
+
+      /* sidebar: highlight the step in view */
+      var secs = ["s1", "s2", "s3", "s4"].map(function (i) { return $(i) }), links = document.querySelectorAll(".nav a");
+      function onScroll() { var cur = 0; secs.forEach(function (s, i) { if (s.getBoundingClientRect().top <= 200) cur = i }); links.forEach(function (a, i) { a.classList.toggle("on", i === cur) }) }
+      window.addEventListener("scroll", onScroll, { passive: true });
+      /* wiring */
+      function updateModeStates() {
+        var m = document.querySelector("input[name=mode]:checked").value, d = m === "defined_profile";
+        $("udd").disabled = !d; $("profile").disabled = !d; $("refresh").disabled = !d; $("debug").disabled = m !== "remote_debug"
+      }
+      document.querySelectorAll("#tabs button").forEach(function (b) {
+        b.addEventListener("click", function () {
+          document.querySelectorAll("#tabs button").forEach(function (x) { x.classList.toggle("on", x === b) });
+          document.querySelectorAll(".tab").forEach(function (t) { t.classList.toggle("on", t.id === b.dataset.t) })
+        })
+      });
+      document.querySelectorAll("input[name=mode]").forEach(function (r) { r.addEventListener("change", updateModeStates) });
+      $("numbers").addEventListener("input", updateCount); $("cc").addEventListener("input", updateCount);
+      $("refresh").addEventListener("click", loadProfiles); $("udd").addEventListener("change", loadProfiles);
+      $("openTc").addEventListener("click", openTc); $("start").addEventListener("click", start); $("pause").addEventListener("click", togglePause);
+      $("stop").addEventListener("click", function () { api("/stop", "POST").then(function () { setStatus("Stopping...") }) });
+      $("attnResume").addEventListener("click", function () { api("/resume", "POST").then(function () { paused = false; showAttn(null) }) });
+      $("export").addEventListener("click", exportCsv);
+      $("load").addEventListener("click", function () { $("file").click() }); $("file").addEventListener("change", function (e) { loadFile(e.target.files[0]); e.target.value = "" });
+      $("clean").addEventListener("click", function () { var n = parseNumbers($("numbers").value, $("cc").value); $("numbers").value = n.length ? n.join("\n") + "\n" : ""; updateCount() });
+      $("clear").addEventListener("click", function () { $("numbers").value = ""; updateCount() });
+      $("closeBrowser").addEventListener("click", function () { api("/close-browser", "POST").then(function () { setStatus("Browser closed.") }) });
+      $("th").addEventListener("click", function () {
+        var h = document.documentElement, d = h.getAttribute("data-theme") !== "light"; h.setAttribute("data-theme", d ? "light" : "dark");
+        $("th").innerHTML = '<svg class="i"><use href="#i-' + (d ? "moon" : "sun") + '"/></svg>'
+      });
+      window.addEventListener("beforeunload", save);
+      restore(); onScroll(); updateModeStates(); renderRows(); updateCount(); renderKpis(); loadProfiles(); loadOwnInfo();
+    })();
+  </script>
+</body>
+
+</html>

@@ -30,6 +30,7 @@ LeadSquared lead count.
 | `analytics/convintel/` | Conversation intelligence (additive): every call inventoried with a status until its transcript is analysed, the 3-minute REAL_CALL rule (this module only), every transcript read by Claude itself (no model API, no keyword rules), possibly-not-real call flags, team analytics, snapshots and an offline HTML page (`page/`). `python -m analytics.convintel status`. Guide: [docs/conversation_intelligence.md](docs/conversation_intelligence.md) |
 | `analytics/discovery_audit_module/` | **discovery-audit-module**: the daily discovery call audit: leads moved to "Discovery Call Done" the day before (all teams), every call of that day read by Claude against the audit prompt in `prompts/`; workbook + 7-section PDF per lead. `python -m analytics.discovery_audit_module fetch DAY`. Guide: [docs/discovery_audit_module.md](docs/discovery_audit_module.md) |
 | `analytics/followup_audit_module/` | **followup-audit-module**: the daily follow-up call audit: leads moved to "Follow Up For Closure" the day before (all teams), the follow-up calls of the counsellor who moved them, up to the move, read together by Claude against the same audit prompt (unchanged; the window goes in its Custom Instructions); workbook + 7-section PDF per lead. `python -m analytics.followup_audit_module fetch DAY`. Guide: [docs/followup_audit_module.md](docs/followup_audit_module.md) |
+| `scripts/truecaller/` | Truecaller name suggester: a local dashboard that suggests the company name on Truecaller for the company's **own** calling numbers only (every run is checked against `data/truecaller/own_numbers.txt`); runs on a computer with Chrome, never in a cloud session; Selenium and Flask from `requirements-truecaller.txt`. `python -m scripts.truecaller`. Guide: [docs/truecaller.md](docs/truecaller.md) |
 | `tests/` | pytest (HTTP mocked with `responses`) |
 
 The Cloudflare dashboard (Worker, D1, `scripts/d1_backfill.py`, `analytics/convintel/d1push.py`) was removed on
@@ -84,7 +85,7 @@ together, or not at all.
 **Live systems**
 - Treat LeadSquared, Zipteams, TimePay, Zoom and the ad accounts as production. Reads are fine. **Any write**
   (`create_lead`, `update_lead`, `upsert_lead`, `post_activity`, any Zipteams sync, any TimePay call, WhatsApp,
-  SMS or campaign change, any ad or Zoom change) needs the user's explicit go-ahead for that run.
+  SMS or campaign change, any ad or Zoom change, any Truecaller name suggestion) needs the user's explicit go-ahead for that run.
 - LeadSquared requests from Python go through the admission gate in `LeadSquaredClient.request`: at most two at once
   across all processes on the machine, 0.5 s cooldown, at most 10 requests in any 5 s (the company-wide activity read at most 1, so two machines together stay under LeadSquared's 2.5; never run three call-log fetches at once), optional budgets; a long wait or a used-up budget raises
   `AdmissionDeferred`, which fetches must stop on (and resume from), never skip past. Other machines don't

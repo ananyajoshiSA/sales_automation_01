@@ -1,0 +1,4 @@
+# Only for the Truecaller name suggester (python -m scripts.truecaller), run on a computer with Chrome.
+-r requirements.txt
+selenium>=4.20.0
+flask>=3.0.0
