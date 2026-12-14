@@ -145,7 +145,7 @@ def test_discovery_label_reads_the_discovery_audit_result_on_or_before_the_move(
     later = tmp_path / "2026-11-20" / "reading" / "results"
     later.mkdir(parents=True)
     (later / f"2026-11-20_{LEAD['ProspectID'][:8]}.json").write_text(json.dumps(result(subscores={**result()["subscores"], "interest": 0})))
-    assert report.discovery_label(e, str(tmp_path)) == "H (10-11-2026)"
+    assert report.discovery_label(e, str(tmp_path)) == "High (10-11-2026)"
     assert report.discovery_label({**e, "lead": {**LEAD, "ProspectID": "other-lead"}}, str(tmp_path)) == "Not in the discovery audit"
 
 
@@ -196,7 +196,7 @@ def test_every_tab_with_a_lead_shows_its_number_so_a_search_finds_it(tmp_path, m
     moved = find.pick(LEAD, hist, [call("2026-11-06 04:50:00", secs=900), call("2026-11-14 05:00:00", secs=500)], DAY)
     late = entry(transcript=None)
     late["lead"] = {**LEAD, "ProspectID": "lead-0002-bbbb", "Phone": None, "Mobile": "9123456780"}
-    outcomes = [{"lead": "Test", "mobile": "9876543210", "caller": "Ravi", "label": "M", "moved": "06-11-2026 10:37", "enrolled": "No"}]
+    outcomes = [{"lead": "Test", "mobile": "9876543210", "caller": "Ravi", "label": "Medium", "moved": "06-11-2026 10:37", "enrolled": "No"}]
     out = report.build(DAY, [moved, late], str(tmp_path / "f"), str(tmp_path / "out"), str(tmp_path / "history.jsonl"),
                        ddir=str(tmp_path / "d"), outcomes=outcomes)
     wb = openpyxl.load_workbook(out["xlsx"])

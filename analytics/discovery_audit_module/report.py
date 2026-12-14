@@ -114,7 +114,7 @@ def row(entry: dict, result: dict) -> dict:
     relaxed, strict = reading.totals(s)
     talk = sum(c.get("duration") or 0 for c in entry["calls"] if c.get("status") == "Answered")
     sheet = {**result["sheet"], "Call Date": ddmmyyyy(entry["calls_day"]), "Duration": mmss(talk),
-             "Mobile Number": mobile(entry), "Conversion Potential (H,M,L)": reading.relaxed_label(relaxed)}
+             "Mobile Number": mobile(entry), "Conversion Potential (High/Medium/Low)": reading.relaxed_label(relaxed)}
     return {"sheet": {c: sheet[c] for c in reading.SHEET_COLUMNS}, "relaxed": relaxed, "strict": strict,
             "strict_label": reading.strict_label(strict), "band": reading.pdf_band(strict), "result": result, "entry": entry}
 
@@ -216,7 +216,7 @@ def lead_pdf_html(r: dict, history: dict, fresh: str) -> str:
 <tr><th>Current plan</th><td>{e(p['current_plan'])}</td></tr><tr><th>Current income</th><td>{e(p['current_income'])}</td></tr>
 <tr><th>Burning problem</th><td><b>{bp}</b> — {e(p['burning_problem_note'])}</td></tr></table>
 <h2>SECTION 3 — CONVERSION PROBABILITY SCORE</h2>
-<div class=score>{r['strict']:g}/10 {r['band']} <span class=mut style="font-size:11px;font-weight:normal">· sheet: {sh['Conversion Potential (H,M,L)']} (relaxed, the prompt's) · strict {r['strict_label']}</span></div>
+<div class=score>{r['strict']:g}/10 {r['band']} <span class=mut style="font-size:11px;font-weight:normal">· sheet: {sh['Conversion Potential (High/Medium/Low)']} (relaxed) · strict {r['strict_label']}</span></div>
 <div>{e(p['score_reason'])}</div>
 <h2>SECTION 4 — CALL SUMMARY</h2><div>{e(p['call_summary'])}</div>
 <div class=hl><b>Strongest moment —</b> {e(p['highlight_strongest'])}</div>
@@ -226,7 +226,7 @@ def lead_pdf_html(r: dict, history: dict, fresh: str) -> str:
 <h2>SECTION 6 — IMPROVEMENT FOR NEXT CALL</h2><ul>{li(p['improvements'])}</ul>
 <h2>SECTION 7 — TREND</h2><ul>{li(trend_lines(callers(ent), history, res))}</ul>
 <div class=foot>Data read {e(fresh)} IST. Audit by Claude against Final_Prompt_Oct_2026; every quote checked word for word; compliance re-checked by a second reading.
-Score out of 10 uses the strict objections rule; the sheet's H/M/L uses the prompt's relaxed rule. {e(res.get('quality_note') or '')}</div>
+Score out of 10 uses the strict objections rule; the sheet's High/Medium/Low uses the relaxed rule. {e(res.get('quality_note') or '')}</div>
 </body></html>"""
 
 
@@ -242,7 +242,7 @@ def safe(s: str) -> str:
 
 # ------------------------------------------------------------------ workbook
 
-EXTRA = ["Strict Conversion Potential (H,M,L)", "Score /10 (PDF, strict)", "Compliance Flags", "IIT Pitch", "Burning Problem",
+EXTRA = ["Strict Conversion Potential (High/Medium/Low)", "Score /10 (PDF, strict)", "Compliance Flags", "IIT Pitch", "Burning Problem",
          "Subscores (interest/pain/signals/objections/commitment)", "Calls before the move", "Compliance re-check", "Note"]
 FRONT = ["#", "Lead Name (LeadSquared)", "Current Stage (LeadSquared)", "Lead Owner (LeadSquared)", "Caller in LeadSquared",
          "Moved to Discovery Call Done (IST)", "Audit Status"]
@@ -310,7 +310,7 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
 
     sm = wb.create_sheet("Summary")
     n_found = len(entries)
-    rel, stc = Counter(r["sheet"]["Conversion Potential (H,M,L)"] for r in rows), Counter(r["strict_label"] for r in rows)
+    rel, stc = Counter(r["sheet"]["Conversion Potential (High/Medium/Low)"] for r in rows), Counter(r["strict_label"] for r in rows)
     lines = [[f"Discovery Call Audit — {ddmmyyyy(day)} (all teams). Data read {fresh} IST."],
              [f"Leads moved to Discovery Call Done: {n_found}. Audited: {len(rows)}. Moved without a call: {len(moved)}. "
               f"Need a check: {len(missing)} (see those tabs)."]]
@@ -318,8 +318,8 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
     notes = ([late] if late else []) + [f"UNDER REVIEW: {n} lead{'s' if n != 1 else ''} ({reason}). Don't act on these rows yet "
                                        "(Review status column); a corrected copy will follow if the decision changes them." for reason, n in grouped]
     lines += [[t] for t in notes]
-    lines += [[], ["Conversion potential (next 48 h)", "Relaxed (the prompt's)", "Strict"]]
-    lines += [[k, rel.get(x, 0), stc.get(x, 0)] for k, x in (("High", "H"), ("Medium", "M"), ("Low", "L"))]
+    lines += [[], ["Conversion potential (next 48 h)", "Relaxed", "Strict"]]
+    lines += [[k, rel.get(x, 0), stc.get(x, 0)] for k, x in (("High", "High"), ("Medium", "Medium"), ("Low", "Low"))]
     lines += [[], ["IIT Compliance", "Calls"]] + [[k, sum(r['sheet']['IIT Compliance'] == k for r in rows)] for k in sorted(reading.IIT)]
     lines += [[], ["Burning problem identified", sum(r['result']['burning_problem'] == 'IDENTIFIED' for r in rows)],
               ["Leads with a prohibited claim (CRITICAL)", sum(r['result']['compliance_flags'] != 'NONE' for r in rows)], [],
@@ -328,8 +328,8 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
     for r in rows:
         by[callers(r["entry"])].append(r)
     for c, rs in sorted(by.items(), key=lambda kv: -len(kv[1])):
-        cnt = Counter(r["sheet"]["Conversion Potential (H,M,L)"] for r in rs)
-        lines.append([c, len(rs), cnt.get("H", 0), cnt.get("M", 0), cnt.get("L", 0),
+        cnt = Counter(r["sheet"]["Conversion Potential (High/Medium/Low)"] for r in rs)
+        lines.append([c, len(rs), cnt.get("High", 0), cnt.get("Medium", 0), cnt.get("Low", 0),
                       sum(r["result"]["compliance_flags"] != "NONE" for r in rs), sum(r["result"]["burning_problem"] == "IDENTIFIED" for r in rs)])
     for ln in lines:
         sm.append(ln)
@@ -386,7 +386,7 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
         w = csv.writer(f)
         w.writerow(["#", "Counsellor", "Lead", "Sheet (relaxed)", "Score", "Compliance Flag", "PDF filename"])
         for i, (r, p) in enumerate(zip(rows, pdfs), 1):
-            w.writerow([i, callers(r["entry"]), r["sheet"]["Lead Name"], r["sheet"]["Conversion Potential (H,M,L)"],
+            w.writerow([i, callers(r["entry"]), r["sheet"]["Lead Name"], r["sheet"]["Conversion Potential (High/Medium/Low)"],
                         f"{r['strict']:g}/10 {r['band']}", r["result"]["compliance_flags"], os.path.basename(p)])
     zpath = f"{out_dir}/Call_Feedback_Batch_{tag}_{len(rows)}leads.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
@@ -400,7 +400,6 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
 def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: str, n_found: int,
                  held: dict[str, str] | None = None, late: str = "") -> str:
     held = held or {}
-    pot = {"H": "High", "M": "Medium", "L": "Low"}
     under = lambda ent: reading.lead_key(ent) in held
     tr = lambda ent: "<tr class=rev>" if under(ent) else "<tr>"
     tag = lambda ent: f"<b>Under review:</b> {e(held[reading.lead_key(ent)])}. " if under(ent) else ""
@@ -408,7 +407,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
         n = r["sheet"]["Lead Name"]
         return n if n != "Not Evident" else " ".join(x for x in (r["entry"]["lead"].get("FirstName"), r["entry"]["lead"].get("LastName")) if x) or n
 
-    trs = "".join(f"{tr(r['entry'])}<td>{e(name(r))}</td><td>{e(callers(r['entry']))}</td><td><b>{pot[r['sheet']['Conversion Potential (H,M,L)']]}</b></td>"
+    trs = "".join(f"{tr(r['entry'])}<td>{e(name(r))}</td><td>{e(callers(r['entry']))}</td><td><b>{r['sheet']['Conversion Potential (High/Medium/Low)']}</b></td>"
                   f"<td>{r['strict']:g}/10 {r['band']}</td><td>{'CRITICAL' if r['result']['compliance_flags'] != 'NONE' else '—'}</td><td>{iit.short_html(r['result'])}</td>"
                   f"<td>{tag(r['entry'])}{e(r['result']['pdf']['highlight_end'])}</td></tr>" for r in rows)
     nm = lambda ent: " ".join(x for x in (ent["lead"].get("FirstName"), ent["lead"].get("LastName")) if x)
@@ -436,7 +435,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
 {f'<h2>MOVED WITHOUT A CALL</h2><table class=list>{head}{mvs}</table>' if final else ''}
 {f'<h2 class=revh>MOVED WITHOUT A CALL: UNDER REVIEW (don&#39;t act yet)</h2><table class=list>{head}{rvs}</table>' if review else ''}
 {f'<h2>NEEDS A CHECK</h2><table class=list><tr><th>Lead</th><th>Caller</th><th>What happened</th><th>What to do</th></tr>{nas}</table>' if missing else ''}
-<div class=foot>Sheet = the prompt's relaxed H/M/L. Score = strict total out of 10 (HOT 7+, WARM 4–6.9, COLD below 4).</div></body></html>"""
+<div class=foot>Sheet = relaxed High/Medium/Low (High 6.0+, Medium 4.5–5.9, Low below 4.5). Score = strict total out of 10 (HOT 7+, WARM 4–6.9, COLD below 4).</div></body></html>"""
 
 
 HOW = [
@@ -459,7 +458,7 @@ HOW = [
     "anyone; a call with no caller is marked Unverified.",
     "Audit: Claude read every lead's day in full against Final_Prompt_Oct_2026 (no keyword rules, no model API). One reading gives both "
     "the sheet row and the PDF, with the same five subscores.",
-    "Conversion Potential (the prompt's relaxed rule): no objection raised = full 1.5; H 6.5+, M 4.0-6.4, L below 4.0. Strict column: "
+    "Conversion Potential (relaxed rule): no objection raised = full 1.5; High 6.0+, Medium 4.5-5.9, Low below 4.5. Strict column: "
     "no objection but something left open = 0.75; H 7.0+. The PDF score out of 10 is the strict total (HOT 7+, WARM 4-6.9, COLD below 4).",
     "IIT pitch: every time the counsellor names IIT Roorkee it must be \"iHUB IIT Roorkee\". The reader lists each time it was "
     "named without iHUB (exact words, the call, what to say instead); one such mention makes the lead Non-Compliant. A lead where "

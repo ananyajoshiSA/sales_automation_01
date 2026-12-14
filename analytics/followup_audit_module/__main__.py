@@ -182,7 +182,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("cmd", choices=["fetch", "fetch-numbers", "check", "status", "review", "hold", "build"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--out", default=REPORTS)
-    ap.add_argument("--discovery", default="data/discovery_audit", help="the discovery audit's data folder, for its H/M/L")
+    ap.add_argument("--discovery", default="data/discovery_audit", help="the discovery audit's data folder, for its High/Medium/Low")
     ap.add_argument("--reason", default="", help="hold: why these leads are under review (shown to readers)")
     ap.add_argument("--moved-between", default="", metavar="HH:MM-HH:MM", help="hold: the leads moved without a conversation in this IST window")
     ap.add_argument("--clear", action="store_true", help="hold: release these leads (all, if none named)")

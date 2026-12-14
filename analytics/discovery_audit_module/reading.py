@@ -25,7 +25,7 @@ READER_COLUMNS = ["Caller Name", "Lead Name", "Profile Summary (Discovery Qualit
                   "Primary Pain Identified", "Discovery Framework Adherence", "Goal Setting Clarity", "Pitch Discipline",
                   "IIT Compliance", "Red Flags — Missed Discovery Signals", "Coaching Action (Caller-Specific)",
                   "Closer Briefing"]
-SHEET_COLUMNS = ["Caller Name", "Lead Name", "Call Date", "Duration", "Mobile Number", "Conversion Potential (H,M,L)",
+SHEET_COLUMNS = ["Caller Name", "Lead Name", "Call Date", "Duration", "Mobile Number", "Conversion Potential (High/Medium/Low)",
                  "Profile Summary (Discovery Quality)", "Pain Point Discovery", "Primary Pain Identified",
                  "Discovery Framework Adherence", "Goal Setting Clarity", "Pitch Discipline", "IIT Compliance",
                  "Red Flags — Missed Discovery Signals", "Coaching Action (Caller-Specific)", "Closer Briefing"]
@@ -58,11 +58,12 @@ def totals(s: dict) -> tuple[float, float]:
 
 
 def relaxed_label(total: float) -> str:
-    return "H" if total >= 6.5 else "M" if total >= 4.0 else "L"
+    # Lines set by the user on 9 Dec 2026 (the prompt's 6.5 / 4.0 left 70%+ of leads Medium).
+    return "High" if total >= 6.0 else "Medium" if total >= 4.5 else "Low"
 
 
 def strict_label(total: float) -> str:
-    return "H" if total >= 7.0 else "M" if total >= 4.0 else "L"
+    return "High" if total >= 7.0 else "Medium" if total >= 4.0 else "Low"
 
 
 def pdf_band(total: float) -> str:

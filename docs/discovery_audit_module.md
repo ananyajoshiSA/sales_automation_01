@@ -72,8 +72,10 @@ to read; listing them made the PDF call things missing that the call with a tran
   Matched to LeadSquared calls with `match_to_calls`.
 - Credit: the caller on the call records. The tagger (above) only decides whose calls are scored; a call with no
   caller is "Unverified".
-- Scores are computed by code from the reader's five subscores: the sheet's H/M/L uses the prompt's relaxed rule;
-  a strict column and the PDF's score out of 10 use the strict objections rule (H/HOT from 7.0).
+- Scores are computed by code from the reader's five subscores. The sheet's Conversion Potential is written in full
+  (High, Medium, Low) on the relaxed rule with the lines the user set on 9 Dec 2026: High from 6.0, Medium 4.5 to 5.9,
+  Low below 4.5 (the prompt's 6.5 / 4.0 put over 70% of leads in Medium). A strict column and the PDF's score out of
+  10 use the strict objections rule (High/HOT from 7.0).
 - IIT pitch (`iit_pitch`, code in `analytics/discovery_audit_module/iit.py`): the counsellor must say "iHUB IIT
   Roorkee" every time. The reader lists each mention without iHUB (exact words, checked like every quote; the call;
   what to say instead), and IIT Compliance must agree (one such mention = Non-Compliant). The lead PDF shows it under

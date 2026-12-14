@@ -1,7 +1,7 @@
 """The day's files: the audit workbook, one feedback PDF per lead (plus a summary PDF), a ZIP and a CSV.
 
 Built like the discovery audit's (``analytics.discovery_audit_module.report``, whose helpers it reuses), with the
-follow-up window, the background discovery call, the discovery audit's earlier H/M/L, a per-caller table and the
+follow-up window, the background discovery call, the discovery audit's earlier High/Medium/Low, a per-caller table and the
 7-day enrolment check of the leads audited a week earlier.
 """
 
@@ -26,7 +26,6 @@ from analytics.followup_audit_module.find import REAL_SECS, STAGE, real
 from integrations.timeutil import IST, now_ist, utc
 
 MAX_TRIES = 3  # the run for the day itself plus the next two mornings
-POT = {"H": "High", "M": "Medium", "L": "Low"}
 
 
 def lead_name(ent: dict) -> str:
@@ -109,7 +108,7 @@ def needs_check(entry: dict, st: str) -> tuple[str, str]:
 
 
 def discovery_label(entry: dict, ddir: str) -> str:
-    """The discovery audit's H/M/L for this lead (latest on or before the move day), if its files are on this machine."""
+    """The discovery audit's High/Medium/Low for this lead (latest on or before the move day), if its files are on this machine."""
     pid = entry["lead"]["ProspectID"][:8]
     best = None
     for p in glob.glob(f"{ddir}/*/reading/results/*_{pid}.json"):
@@ -131,7 +130,7 @@ def row(entry: dict, result: dict, ddir: str) -> dict:
     nac = set(result.get("not_a_conversation") or [])
     talk = sum(c.get("duration") or 0 for c in entry["calls"] if reading.label(c) not in nac)
     sheet = {**result["sheet"], "Call Date": ddmmyyyy(entry["calls_day"]), "Duration": mmss(talk),
-             "Mobile Number": mobile(entry), "Conversion Potential (H,M,L)": reading.relaxed_label(relaxed)}
+             "Mobile Number": mobile(entry), "Conversion Potential (High/Medium/Low)": reading.relaxed_label(relaxed)}
     return {"sheet": {c: sheet[c] for c in reading.SHEET_COLUMNS}, "relaxed": relaxed, "strict": strict,
             "strict_label": reading.strict_label(strict), "band": reading.pdf_band(strict), "result": result, "entry": entry,
             "discovery": discovery_label(entry, ddir)}
@@ -211,7 +210,7 @@ def lead_pdf_html(r: dict, history: dict, fresh: str) -> str:
 <tr><th>Current plan</th><td>{e(p['current_plan'])}</td></tr><tr><th>Current income</th><td>{e(p['current_income'])}</td></tr>
 <tr><th>Burning problem</th><td><b>{bp}</b> — {e(p['burning_problem_note'])}</td></tr></table>
 <h2>SECTION 3 — CONVERSION PROBABILITY SCORE</h2>
-<div class=score>{r['strict']:g}/10 {r['band']} <span class=mut style="font-size:11px;font-weight:normal">· sheet: {sh['Conversion Potential (H,M,L)']} (relaxed, the prompt's) · strict {r['strict_label']} · discovery audit: {e(r['discovery'])}</span></div>
+<div class=score>{r['strict']:g}/10 {r['band']} <span class=mut style="font-size:11px;font-weight:normal">· sheet: {sh['Conversion Potential (High/Medium/Low)']} (relaxed) · strict {r['strict_label']} · discovery audit: {e(r['discovery'])}</span></div>
 <div>{e(p['score_reason'])}</div>
 <h2>SECTION 4 — CALL SUMMARY</h2><div>{e(p['call_summary'])}</div>
 <div class=hl><b>Strongest moment —</b> {e(p['highlight_strongest'])}</div>
@@ -221,7 +220,7 @@ def lead_pdf_html(r: dict, history: dict, fresh: str) -> str:
 <h2>SECTION 6 — IMPROVEMENT FOR NEXT CALL</h2><ul>{li(p['improvements'])}</ul>
 <h2>SECTION 7 — TREND</h2><ul>{li(trend_lines(callers(ent), history, res))}</ul>
 <div class=foot>Data read {e(fresh)} IST. Audit by Claude against Final_Prompt_Oct_2026 (unchanged; the follow-up window is set in its Custom Instructions);
-every quote checked word for word; compliance re-checked by a second reading. Score out of 10 uses the strict objections rule; the sheet's H/M/L uses the prompt's relaxed rule. {e(res.get('quality_note') or '')}</div>
+every quote checked word for word; compliance re-checked by a second reading. Score out of 10 uses the strict objections rule; the sheet's High/Medium/Low uses the relaxed rule. {e(res.get('quality_note') or '')}</div>
 </body></html>"""
 
 
@@ -236,7 +235,7 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
         n = r["sheet"]["Lead Name"]
         return n if n != "Not Evident" else lead_name(r["entry"]) or n
 
-    trs = "".join(f"{tr(r['entry'])}<td>{e(name(r))}</td><td>{e(callers(r['entry']))}</td><td><b>{POT[r['sheet']['Conversion Potential (H,M,L)']]}</b></td>"
+    trs = "".join(f"{tr(r['entry'])}<td>{e(name(r))}</td><td>{e(callers(r['entry']))}</td><td><b>{r['sheet']['Conversion Potential (High/Medium/Low)']}</b></td>"
                   f"<td>{r['strict']:g}/10 {r['band']}</td><td>{e(r['discovery'])}</td><td>{'CRITICAL' if r['result']['compliance_flags'] != 'NONE' else '—'}</td>"
                   f"<td>{iit.short_html(r['result'])}</td>"
                   f"<td>{tag(r['entry'])}{e(r['result']['pdf']['highlight_end'])}</td></tr>" for r in rows)
@@ -267,14 +266,14 @@ def summary_html(day: str, rows: list[dict], missing: list, moved: list, fresh: 
 {f'<h2>MOVED WITHOUT A CONVERSATION</h2><table class=list>{head}{mvs}</table>' if final else ''}
 {f'<h2 class=revh>MOVED WITHOUT A CONVERSATION: UNDER REVIEW (don&#39;t act yet)</h2><table class=list>{head}{rvs}</table>' if review else ''}
 {f'<h2>NEEDS A CHECK</h2><table class=list><tr><th>Lead</th><th>Caller</th><th>What happened</th><th>What to do</th></tr>{nas}</table>' if missing else ''}
-<div class=foot>Sheet = the prompt's relaxed H/M/L. Score = strict total out of 10 (HOT 7+, WARM 4–6.9, COLD below 4). Discovery audit = that audit's H/M/L when the lead reached Discovery Call Done (if its files were on this machine).</div></body></html>"""
+<div class=foot>Sheet = relaxed High/Medium/Low (High 6.0+, Medium 4.5–5.9, Low below 4.5). Score = strict total out of 10 (HOT 7+, WARM 4–6.9, COLD below 4). Discovery audit = that audit's High/Medium/Low when the lead reached Discovery Call Done (if its files were on this machine).</div></body></html>"""
 
 
 # ------------------------------------------------------------------ workbook
 
 FRONT = ["#", "Lead Name (LeadSquared)", "Current Stage (LeadSquared)", "Lead Owner (LeadSquared)", "Caller(s) in LeadSquared",
          f"Moved to {STAGE} (IST)", "Calls scored from", "Audit Status"]
-EXTRA = ["Discovery audit (H/M/L)", "Strict Conversion Potential (H,M,L)", "Score /10 (PDF, strict)", "Compliance Flags", "IIT Pitch", "Burning Problem",
+EXTRA = ["Discovery audit (High/Medium/Low)", "Strict Conversion Potential (High/Medium/Low)", "Score /10 (PDF, strict)", "Compliance Flags", "IIT Pitch", "Burning Problem",
          "Subscores (interest/pain/signals/objections/commitment)", "Scored calls", "Not a conversation (Claude)",
          "Background calls (not scored)", "Compliance re-check", "Note"]
 
@@ -301,8 +300,8 @@ def by_caller_rows(rows: list[dict], moved: list) -> list[list]:
     out = []
     for c in sorted(set(by) | set(mv), key=lambda c: -(len(by.get(c, [])) + mv.get(c, 0))):
         rs = by.get(c, [])
-        cnt = Counter(r["sheet"]["Conversion Potential (H,M,L)"] for r in rs)
-        out.append([c, len(rs), cnt.get("H", 0), cnt.get("M", 0), cnt.get("L", 0),
+        cnt = Counter(r["sheet"]["Conversion Potential (High/Medium/Low)"] for r in rs)
+        out.append([c, len(rs), cnt.get("High", 0), cnt.get("Medium", 0), cnt.get("Low", 0),
                     sum(r["result"]["compliance_flags"] != "NONE" for r in rs),
                     sum(iit.of(r["result"])["status"] == "MISTAKES" for r in rs),
                     sum(iit.of(r["result"])["status"] == "NOT_PITCHED" for r in rs), mv.get(c, 0)])
@@ -345,7 +344,7 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
 
     sm = wb.create_sheet("Summary")
     n_found = len(entries)
-    rel, stc = Counter(r["sheet"]["Conversion Potential (H,M,L)"] for r in rows), Counter(r["strict_label"] for r in rows)
+    rel, stc = Counter(r["sheet"]["Conversion Potential (High/Medium/Low)"] for r in rows), Counter(r["strict_label"] for r in rows)
     lines = [[f"Follow-up Call Audit — {ddmmyyyy(day)} (all teams). Data read {fresh} IST."],
              [f"Leads moved to {STAGE}: {n_found}. Audited: {len(rows)}. Moved without a conversation: {len(moved)}. "
               f"Need a check: {len(missing)} (see those tabs)."]]
@@ -353,8 +352,8 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
     notes = ([late] if late else []) + [f"UNDER REVIEW: {n} lead{'s' if n != 1 else ''} ({reason}). Don't act on these rows yet "
                                        "(Review status column); a corrected copy will follow if the decision changes them." for reason, n in grouped]
     lines += [[t] for t in notes]
-    lines += [[], ["Conversion potential (next 48 h)", "Relaxed (the prompt's)", "Strict"]]
-    lines += [[k, rel.get(x, 0), stc.get(x, 0)] for k, x in (("High", "H"), ("Medium", "M"), ("Low", "L"))]
+    lines += [[], ["Conversion potential (next 48 h)", "Relaxed", "Strict"]]
+    lines += [[k, rel.get(x, 0), stc.get(x, 0)] for k, x in (("High", "High"), ("Medium", "Medium"), ("Low", "Low"))]
     lines += [[], ["IIT Compliance", "Leads"]] + [[k, sum(r['sheet']['IIT Compliance'] == k for r in rows)] for k in sorted(reading.IIT)]
     lines += [[], ["Leads with a prohibited claim (CRITICAL)", sum(r['result']['compliance_flags'] != 'NONE' for r in rows)], [],
               ["By caller", "Leads", "High", "Medium", "Low", "CRITICAL", "IIT pitched wrongly", "IIT not pitched", "Moved without a conversation"]]
@@ -397,13 +396,13 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
     if outcomes is None:
         oc.append(["No audit from 7 days earlier on this machine, so no outcome check this time."])
     else:
-        oc.append(["Lead (LeadSquared)", "Mobile Number", "Caller(s)", "Audited H/M/L", f"Moved to {STAGE} (IST)", "Enrolled since the move"])
+        oc.append(["Lead (LeadSquared)", "Mobile Number", "Caller(s)", "Audited potential", f"Moved to {STAGE} (IST)", "Enrolled since the move"])
         for o in outcomes:
             oc.append([o["lead"], o.get("mobile", ""), o["caller"], o["label"], o["moved"], o["enrolled"]])
         oc.append([])
-        for lab in ("H", "M", "L"):
+        for lab in ("High", "Medium", "Low"):
             got = [o for o in outcomes if o["label"] == lab]
-            oc.append([f"{POT[lab]}: {sum(o['enrolled'] == 'Yes' for o in got)} of {len(got)} enrolled (first-time enrolment, Course Enrolled)"])
+            oc.append([f"{lab}: {sum(o['enrolled'] == 'Yes' for o in got)} of {len(got)} enrolled (first-time enrolment, Course Enrolled)"])
     _style(oc, [24, 13, 20, 12, 18, 30])
 
     how = wb.create_sheet("How This Was Made")
@@ -428,7 +427,7 @@ def build(day: str, entries: list[dict], folder: str, out_dir: str, history_path
         w = csv.writer(f)
         w.writerow(["#", "Counsellor", "Lead", "Sheet (relaxed)", "Score", "Discovery audit", "Compliance Flag", "PDF filename"])
         for i, (r, p) in enumerate(zip(rows, pdfs), 1):
-            w.writerow([i, callers(r["entry"]), r["sheet"]["Lead Name"], r["sheet"]["Conversion Potential (H,M,L)"],
+            w.writerow([i, callers(r["entry"]), r["sheet"]["Lead Name"], r["sheet"]["Conversion Potential (High/Medium/Low)"],
                         f"{r['strict']:g}/10 {r['band']}", r["discovery"], r["result"]["compliance_flags"], os.path.basename(p)])
     zpath = f"{out_dir}/Followup_Feedback_Batch_{tag}_{len(rows)}leads.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
@@ -465,9 +464,9 @@ HOW = [
     "Audit: Claude read every lead's calls in full against Final_Prompt_Oct_2026, unchanged (no keyword rules, no model API). The "
     "follow-up window is explained to the reader in the prompt's own Custom Instructions slot. One reading gives both the sheet row and "
     "the PDF, with the same five subscores.",
-    "Conversion Potential (the prompt's relaxed rule): no objection raised = full 1.5; H 6.5+, M 4.0-6.4, L below 4.0. Strict column: "
+    "Conversion Potential (relaxed rule): no objection raised = full 1.5; High 6.0+, Medium 4.5-5.9, Low below 4.5. Strict column: "
     "no objection but something left open = 0.75; H 7.0+. The PDF score out of 10 is the strict total (HOT 7+, WARM 4-6.9, COLD below 4).",
-    "Discovery audit column: that audit's H/M/L for the same lead, when its files were on this machine; otherwise \"Not in the discovery audit\".",
+    "Discovery audit column: that audit's High/Medium/Low for the same lead, when its files were on this machine; otherwise \"Not in the discovery audit\".",
     "IIT pitch: every time the counsellor names IIT Roorkee it must be \"iHUB IIT Roorkee\". The reader lists each time it was "
     "named without iHUB (exact words, the call, what to say instead); one such mention makes the lead Non-Compliant. A lead where "
     "IIT Roorkee was never mentioned is shown in bold red as NOT PITCHED. Results read before this check show the status only.",

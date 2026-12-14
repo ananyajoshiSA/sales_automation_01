@@ -74,9 +74,14 @@ def subs(**kw) -> dict:
 def test_scores_relaxed_strict_and_pdf_band():
     rel, strict = reading.totals(subs())
     assert (rel, strict) == (6.5, 5.75)
-    assert reading.relaxed_label(rel) == "H" and reading.strict_label(strict) == "M" and reading.pdf_band(strict) == "WARM"
+    assert reading.relaxed_label(rel) == "High" and reading.strict_label(strict) == "Medium" and reading.pdf_band(strict) == "WARM"
     assert reading.totals(subs(objection_raised=True, objections=0.75)) == (5.75, 5.75)
-    assert reading.relaxed_label(3.9) == "L" and reading.strict_label(6.9) == "M" and reading.pdf_band(7.0) == "HOT"
+    assert reading.relaxed_label(3.9) == "Low" and reading.strict_label(6.9) == "Medium" and reading.pdf_band(7.0) == "HOT"
+
+
+def test_relaxed_lines_set_9_dec():
+    assert [reading.relaxed_label(t) for t in (6.0, 5.75, 5.5, 4.5, 4.25, 4.0)] == ["High", "Medium", "Medium", "Medium", "Low", "Low"]
+    assert [reading.strict_label(t) for t in (7.0, 6.5, 4.0, 3.75)] == ["High", "Medium", "Medium", "Low"]
 
 
 TRANSCRIPT = "Hello this is Ravi. You can easily earn from like six dollars to 25 dollars an hour. I'm facing a financial issue."
