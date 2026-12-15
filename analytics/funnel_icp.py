@@ -486,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
     from analytics.funnel_icp_pdf import write_pdf
 
     pdf_path = os.path.join(a.out_dir, f"ICP_summary_{a.leadtype}.pdf")
-    write_pdf(result, chk, f"ICP summary · {a.bootcamp.replace('_', ' ').title().replace('Us ', 'US ')} · {a.leadtype}", fresh,
+    write_pdf(result, chk, f"ICP summary · {re.sub(r'\bHr\b', 'HR', a.bootcamp.replace('_', ' ').title().replace('Us ', 'US '))} · {a.leadtype}", fresh,
               pdf_path, callers)
     csvs = [pdf_path] + xlsx_to_csvs(path) + xlsx_to_csvs(caller_path)
     for c in chk:

@@ -108,6 +108,10 @@ def test_caller_list_priorities_tabs_and_icp_choice(tmp_path):
     assert rows["9000000003"]["ICP"] == "Retired" and rows["9000000003"]["Check"]
     assert rows["9000000003"]["Open with"] == "R line"
     assert rows["9000000001"]["Said yes to the AI agent?"] == "Not reached" and rows["9000000001"]["prio"] == 5
+    assert rows["9000000001"]["ICP from what they told the AI"] == "Not reached by the AI"
+    assert rows["9000000005"]["ICP from what they told the AI"] == "Said nothing about themselves"
+    unread = {x["Phone"]: x for x in fc.caller_rows(leads, r, m, tp, {})}
+    assert unread["9000000005"]["ICP from what they told the AI"] == "(not read yet)"
     cb = rows["9000000005"]  # callback; Retired sold 1 of 2 leads, above the campaign average
     assert (cb["prio"], cb["Said yes to the AI agent?"], cb["AI call summary"], cb["Last AI call (IST)"]) == \
         (3, "Callback", "Asked to call after 6 PM", "2026-10-04T10:00:00")

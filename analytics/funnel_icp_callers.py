@@ -102,7 +102,9 @@ def caller_rows(leads: list[dict], result: dict, icp_map: dict, tp: dict[str, di
             "Name": row.get("name") or row.get("fullName") or "", "Phone": key if key.isdigit() else "",
             "Email": email_key(row.get("email")), "ICP": use, "ICP sales so far": sales_so_far,
             "Said yes to the AI agent?": answer, "AI call summary": t.get("summary", ""),
-            "ICP from ad": ad_icp, "ICP from what they told the AI": said or "(not read yet)",
+            "ICP from ad": ad_icp, "ICP from what they told the AI": said or (
+                "(not read yet)" if not stated else "Said nothing about themselves" if t.get("connected")
+                else "Not reached by the AI"),
             "Check": "Ad and call disagree: using what they told the AI" if said and use != ad_icp else "",
             "Segment": segs.get(slug, "") if ad_icp == "General" else "",
             "Ad they responded to": row.get("funnel") or "", "Signed up (IST)": row.get("captured_ist") or "",
