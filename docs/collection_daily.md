@@ -28,8 +28,18 @@ that asked to wait until a date. No per-lead scripts or guidance (the user's cal
 Statuses (`docs/collection_daily_brief.md`): Hot = payment mode and timeline discussed, including loan documents
 shared or promised; To be counselled = an objection raised, counselled by the same caller (leads are not moved).
 
-Follow-ups come from the call-back time saved in LeadSquared after an answered call and from times agreed on calls or
-in Notes. A follow-up is kept when the lead is dialled from 15 minutes before to 2 hours after it.
+Follow-ups come from the call-back time saved in LeadSquared after an answered call (the disposition form, with its
+comment) and from times agreed on calls or in Notes. How each is judged (`facts.follow_ups`, `agreed_follow_ups`,
+`follow_ups_counted`; changed 18 Dec 2026 after a lead was wrongly shown as missed):
+
+- A call-back saved in LeadSquared is kept by a dial from 15 minutes before to 2 hours after its time. A time after
+  20:00 IST is kept by a call the next day.
+- A time agreed on a call or in a Note is kept by any call that day after the talk (11:00 is only a placeholder when
+  just the day was agreed, so it is never judged by the hour).
+- Not held against the caller: a follow-up due on or after the day the lead paid or was dropped; one replaced before
+  its time by a newer call-back or a real talk; one with a Note on the lead written that day.
+- Weekly review only: a follow-up or a lead's call on a day the team did not work is kept by a call on its next
+  working day. The list of misses shows the comment written when the time was set.
 
 ## Steps (read-only; no LeadSquared writes)
 
@@ -161,7 +171,7 @@ November on, plus "Changemakers_oct"; September's tab is left out.
 
 - A follow-up is a call-back saved in LeadSquared after a talk, or, when none is saved for that talk, the next call
   time the readers found in its transcript or a Note (`followup_at` in a grade, `facts.with_agreed`). Both are kept
-  the same way (a dial from 15 minutes before to 2 hours after) and count everywhere follow-ups are counted. "Next
+  as set out at the top (a saved time by the 2-hour window, an agreed one by any call that day) and count everywhere follow-ups are counted. "Next
   call time saved in LeadSquared" stays a separate measure.
 - While a TL is away, `data/coll_daily/cover.json` (git-ignored) moves their callers to another TL:
   `{"caller": {"tl": "...", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}}`. Leave days are in `data/coll_daily/leave.json`.

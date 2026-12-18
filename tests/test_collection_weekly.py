@@ -72,11 +72,11 @@ def full_lead(calls=(), follow_ups=(), caller="A") -> dict:
 
 
 def test_missed_follow_ups_list_the_next_dial_and_skip_kept_or_open_ones():
-    fus = [{"due": at(11), "kept": False, "source": "lsq"}, {"due": at(15), "kept": True, "source": "lsq"},
-           {"due": at(19), "kept": None, "source": "agreed"}]
+    fus = [{"set_at": at(9), "due": at(11), "kept": False, "source": "lsq"}, {"set_at": at(9), "due": at(15), "kept": True, "source": "lsq"},
+           {"set_at": at(9), "due": at(19), "kept": None, "source": "talk"}]
     l = full_lead([(at(16), True)], fus)
     got = weekly.missed_follow_ups([l], DAY, DAY, {}, at(20))
-    assert [(x["due"], x["next"]) for x in got] == [(at(11), at(16))]
+    assert [(x["due"], x["next"], x["that_day"]) for x in got] == [(at(11), at(16), [at(16)])]
     assert weekly.missed_follow_ups([l], DAY, DAY, {"A": [(DAY, DAY)]}, at(20)) == []  # on leave that day
 
 
@@ -96,3 +96,27 @@ def test_report_card_grade_and_focus():
     assert weekly.focus({"effort": "OK", "fu": "Poor", "days": "Good"}) == weekly.FOCUS["fu"]
     assert weekly.focus({"effort": "Good"}) == "Keep it up"
     assert weekly.mark(0.69, 1.0, 0.7) == "Poor" and weekly.mark(85, 80, 70) == "Good"
+
+
+def test_follow_ups_counted_against_the_caller():
+    from analytics.collection_daily.facts import follow_ups_counted
+    nxt = DAY + timedelta(days=1)
+    fu = lambda set_at, due, kept=False: {"set_at": set_at, "due": due, "kept": kept, "source": "lsq"}
+    base = {"calls": [], "enrolled_at": None, "lost_at": None}
+    a, b = fu(at(9), at(10, 0, nxt)), fu(at(9), at(10))
+    assert follow_ups_counted({**base, "follow_ups": [b, a], "enrolled_at": at(10, 38)}, []) == []  # paid on b's day
+    assert follow_ups_counted({**base, "follow_ups": [b, a], "lost_at": at(9, 0, nxt)}, []) == [b]
+    newer = fu(at(15), at(18, 0, nxt))
+    assert follow_ups_counted({**base, "follow_ups": [a, newer]}, []) == [newer]  # a new call-back replaced a
+    talk = {**base, "follow_ups": [a], "calls": [{"t": at(16), "answered": True, "dur": 300}]}
+    assert follow_ups_counted(talk, []) == []  # a real talk in between replaced the plan
+    # a Note written that day (on WhatsApp or another number) keeps it; times in notes.jsonl are UTC
+    got = follow_ups_counted({**base, "follow_ups": [a]}, [{"t": "2026-12-16 04:49:00", "text": "spoke to her sister"}])
+    assert got[0]["kept"] is True and got[0]["by_note"]
+
+
+def test_a_follow_up_on_a_day_off_is_kept_by_a_call_on_the_next_working_day():
+    sat, mon = date(2026, 12, 12), date(2026, 12, 14)
+    l = full_lead([(at(10, 50, mon), True)], [{"set_at": at(17, 0, date(2026, 12, 11)), "due": at(11, 0, sat), "kept": False, "source": "talk"}])
+    assert weekly.off_day_follow_ups([l], weekly.days_of(date(2026, 12, 17)), [date(2026, 12, 11), mon], at(20, 0, mon)) == 1
+    assert l["follow_ups"][0]["kept"] is True

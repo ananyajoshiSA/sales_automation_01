@@ -363,14 +363,17 @@ def test_agreed_follow_ups_fill_in_where_leadsquared_has_none():
     from analytics.collection_daily.facts import agreed_follow_ups, team_cover
     t = lambda day, h, m=0: dt(2026, 11, day, h, m, tzinfo=IST)
     call = lambda when, out=True, answered=True: {"t": when, "out": out, "answered": answered}
-    lead = {"calls": [call(t(20, 15)), call(t(23, 11, 30)), call(t(24, 16)), call(t(25, 15))],
+    lead = {"calls": [call(t(20, 15)), call(t(23, 11, 30)), call(t(24, 16)), call(t(25, 15)), call(t(28, 9, 40), answered=False)],
             "follow_ups": [{"set_at": t(24, 16, 5), "due": t(25, 12), "kept": False, "source": "lsq"}]}
     history = {"2026-11-21": {"followup_at": "2026-11-23 11:00"},   # agreed on the 20 Nov talk, dialled 11:30: kept
                "2026-11-25": {"followup_at": "2026-11-25 12:30"},   # LeadSquared already holds 25 Nov 12:00 for that talk
-               "2026-11-26": {"followup_at": "2026-11-27 11:00"}}   # not due yet
-    got = agreed_follow_ups(lead, history, t(26, 8, 30))
+               "2026-11-26": {"followup_at": "2026-11-27 11:00"},   # no dial on 27 Nov: missed
+               "2026-11-27": {"followup_at": "2026-11-28 11:00"}}   # dialled 9:40 that day, before 11:00: kept
+    got = agreed_follow_ups(lead, history, t(28, 21))
     assert [(f["due"], f["kept"], f["source"], f["set_at"]) for f in got] == [(t(23, 11), True, "talk", t(20, 15)),
-                                                                              (t(27, 11), None, "talk", t(25, 15))]
+                                                                              (t(27, 11), False, "talk", t(25, 15)),
+                                                                              (t(28, 11), True, "talk", t(25, 15))]
+    assert agreed_follow_ups(lead, history, t(27, 19))[1]["kept"] is None  # the day is not over
     leads = [{"caller": "Himanshi", "tl": "Ayush", "ad": "Sahil"}, {"caller": "Vedahi", "tl": "Sonal", "ad": "Sahil2"}]
     team_cover(leads, {"Himanshi": {"tl": "Sonal", "from": "2026-11-15", "to": "2026-12-06"}}, t(27, 8))
     assert (leads[0]["tl"], leads[0]["ad"]) == ("Sonal", "Sahil2")
@@ -461,3 +464,14 @@ def test_refresh_regrades_late_synced_calls_and_grades_that_no_longer_fit(tmp_pa
     assert cli.regrade(now, str(p), ist("2026-12-08 09:10"), None) == {"1"}
     now[1]["calls"] = old_calls["2"] + [{"id": "c4", **call("2026-12-07 09:00", answered=False)}]
     assert cli.regrade(now, str(p), ist("2026-12-08 09:10"), "prev") == {"1", "2"}
+
+
+def test_a_call_back_saved_for_after_the_calling_day_is_kept_by_a_call_the_next_day():
+    from datetime import datetime as dt
+    from analytics.collection_daily.facts import follow_ups
+    t = lambda day, h, m=0: dt(2026, 12, day, h, m, tzinfo=IST)
+    lead = {"calls": [{"t": t(14, 20, 11), "out": True, "answered": True}, {"t": t(15, 11, 49), "out": True, "answered": False}],
+            "forms": [{"t": t(14, 20, 34), "due": t(14, 23), "note": "will share documents"}]}
+    assert follow_ups(lead, t(15, 21)) == [{"set_at": t(14, 20, 34), "due": t(14, 23), "kept": True, "note": "will share documents"}]
+    lead["calls"].pop()
+    assert follow_ups(lead, t(15, 12))[0]["kept"] is None and follow_ups(lead, t(15, 21))[0]["kept"] is False

@@ -125,7 +125,8 @@ def allocation(lead: dict, acts: list[dict], start: datetime) -> datetime:
 
 
 def follow_ups(lead: dict, cut: datetime) -> list[dict]:
-    """Call-backs saved after an answered call, each with whether it was kept (a dial within 2 h of its time)."""
+    """Call-backs saved after an answered call, each with whether it was kept (a dial from 15 minutes before to 2 h after
+    its time; for a time after the calling day, a dial the next day) and the comment written with it."""
     answered = [c["t"] for c in lead["calls"] if c["answered"] and c["t"] <= cut]
     dials = [c["t"] for c in lead["calls"] if c["out"] and c["t"] <= cut]
     out = []
@@ -135,14 +136,22 @@ def follow_ups(lead: dict, cut: datetime) -> list[dict]:
         if not any(timedelta(0) <= f["t"] - t <= FORM_AFTER_CALL for t in answered):
             continue
         kept = any(timedelta(minutes=-15) <= t - f["due"] <= KEPT_WITHIN for t in dials)
-        out.append({"set_at": f["t"], "due": f["due"], "kept": kept if f["due"] + KEPT_WITHIN <= cut else None})
+        by = f["due"] + KEPT_WITHIN
+        local = f["due"].astimezone(IST)
+        if local.hour >= DAY_END:  # a time after the calling day (e.g. 23:00) is kept by a call the next day
+            nxt = local.date() + timedelta(days=1)
+            kept = kept or any(t.astimezone(IST).date() == nxt for t in dials)
+            by = datetime(nxt.year, nxt.month, nxt.day, DAY_END, tzinfo=IST)
+        out.append({"set_at": f["t"], "due": f["due"], "kept": kept if by <= cut else None, "note": f.get("note") or ""})
     return out
 
 
 def agreed_follow_ups(lead: dict, history: dict, cut: datetime) -> list[dict]:
     """Next call times agreed on a call or in a Note (the readers' ``followup_at``, one per grade) where LeadSquared has
     no call-back saved for that talk (the user, 27 Nov 2026: take the time from the transcript when LeadSquared lacks it).
-    Each is set at the last answered call before the grade was made and kept like a saved one."""
+    Each is set at the last answered call before the grade was made. It is kept by any dial on its day after that talk
+    (the user, 18 Dec 2026: a lead dialled at 10:29 against an agreed "Friday" was shown as missed): a reader's time is
+    often only the day, written as 11:00, so the 2-hour window of a saved call-back does not fit it."""
     saved = lead["follow_ups"]
     answered = [c["t"] for c in lead["calls"] if c["answered"] and c["t"] <= cut]
     dials = [c["t"] for c in lead["calls"] if c["out"] and c["t"] <= cut]
@@ -158,8 +167,33 @@ def agreed_follow_ups(lead: dict, history: dict, cut: datetime) -> list[dict]:
         if any(timedelta(0) <= f["set_at"] - talk <= FORM_AFTER_CALL or abs(f["due"] - due) <= KEPT_WITHIN for f in saved):
             continue  # LeadSquared already holds a call-back for this talk or this time
         seen.add(due)
-        kept = any(timedelta(minutes=-15) <= t - due <= KEPT_WITHIN for t in dials)
-        out.append({"set_at": talk, "due": due, "kept": kept if due + KEPT_WITHIN <= cut else None, "source": "talk"})
+        kept = any(t > talk and t.astimezone(IST).date() == due.date() for t in dials)
+        day_end = due.replace(hour=DAY_END, minute=0)
+        out.append({"set_at": talk, "due": due, "kept": True if kept else False if day_end <= cut else None, "source": "talk",
+                    "note": g.get("next") or ""})
+    return out
+
+
+def follow_ups_counted(lead: dict, notes: list[dict]) -> list[dict]:
+    """The follow-ups held against the caller (the user, 18 Dec 2026, on follow-ups shown as missed that LeadSquared's
+    comments explain). Left out: one due on or after the day the lead paid or was lost, and one overtaken before its
+    time by a newer call-back or a real talk (the newest plan replaces the older). Kept: one with a Note on the lead
+    written on its day after it was set (contact on WhatsApp or another number does not show as a dial)."""
+    done = [t for t in (lead.get("enrolled_at"), lead.get("lost_at")) if t]
+    end = min(done).astimezone(IST).date() if done else None
+    talks = [c["t"] for c in lead["calls"] if c["answered"] and c["dur"] >= REAL_SECS]
+    noted = [t for n in notes or [] if (t := utc(n.get("t")))]
+    out = []
+    for f in lead["follow_ups"]:
+        day = f["due"].astimezone(IST).date()
+        before = f["due"] - timedelta(minutes=15)
+        if end and day >= end:
+            continue
+        if any(f["set_at"] < g["set_at"] < before for g in lead["follow_ups"]) or any(f["set_at"] + timedelta(minutes=5) < t < before for t in talks):
+            continue
+        if f["kept"] is False and any(t > f["set_at"] and t.astimezone(IST).date() == day for t in noted):
+            f = {**f, "kept": True, "by_note": True}
+        out.append(f)
     return out
 
 
@@ -294,6 +328,8 @@ def collect(run_dir: str, cut: datetime, extras: bool = False) -> list[dict]:
                 out.append({**l, "team_of": None, "month": f"{cm:%Y-%m}" if cm else "", "earlier": False, **lead_facts(l, acts, start, cut)})
     jpath = os.path.join(run_dir, "judgements.json")
     with_agreed(out, json.load(open(jpath)) if os.path.exists(jpath) else {}, cut)
+    for l in out:
+        l["follow_ups"] = follow_ups_counted(l, notes.get(l["lead_id"]))
     if os.path.exists(COVER):  # git-ignored: who works under which TL while a TL is away
         team_cover(out, json.load(open(COVER)), cut)
     return out

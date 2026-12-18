@@ -237,8 +237,9 @@ def month_modes(rows: list[dict]) -> tuple[Counter, Counter, Counter]:
 
 # -- the leads behind the misses ----------------------------------------------------------------------------------------
 def missed_follow_ups(leads: list[dict], first: date, last: date, leave: dict, cut: datetime) -> list[dict]:
-    """Every follow-up due in the week and not kept (no dial from 15 minutes before to 2 hours after its time), with the
-    first dial after it; days the caller was on leave left out, as in ``period_stats``."""
+    """Every follow-up due in the week and not kept, with the dials made on its day (a saved call-back is kept only by a
+    dial from 15 minutes before to 2 hours after its time) and the first dial after it; days the caller was on leave
+    left out, as in ``period_stats``."""
     out = []
     for l in leads:
         for f in l["follow_ups"]:
@@ -246,8 +247,28 @@ def missed_follow_ups(leads: list[dict], first: date, last: date, leave: dict, c
             if f["kept"] is not False or not first <= d <= last or on_leave(leave, l["caller"], d):
                 continue
             nxt = min((c["t"] for c in l["calls"] if c["out"] and f["due"] < c["t"] <= cut), default=None)
-            out.append({"lead": l, "due": f["due"], "source": f.get("source", "lsq"), "next": nxt})
+            that_day = [c["t"] for c in l["calls"] if c["out"] and c["t"] > f["set_at"] and day_of(c["t"]) == d and c["t"] <= cut]
+            out.append({"lead": l, "due": f["due"], "source": f.get("source", "lsq"), "next": nxt, "that_day": that_day,
+                        "note": f.get("note") or ""})
     return sorted(out, key=lambda x: (x["lead"]["tl"], x["lead"]["caller"], x["due"]))
+
+
+def off_day_follow_ups(leads: list[dict], days: list[date], team_days: list[date], cut: datetime) -> int:
+    """A follow-up falling on a day of the week the team did not work (no list, few dials: Saturday, Sunday) is kept by a
+    call on the next day the team worked. Changes the leads' follow-ups in place; returns how many it kept."""
+    moved = 0
+    for l in leads:
+        dials = [c["t"] for c in l["calls"] if c["out"] and c["t"] <= cut]
+        fus = []
+        for f in l["follow_ups"]:
+            d = day_of(f["due"])
+            nxt = min((t for t in team_days if t > d), default=None)
+            if f["kept"] is False and d in days and d not in team_days and nxt and any(day_of(t) == nxt for t in dials):
+                f = {**f, "kept": True, "next_working_day": True}
+                moved += 1
+            fus.append(f)
+        l["follow_ups"] = fus
+    return moved
 
 
 def unreturned_calls(leads: list[dict], first: date, last: date, leave: dict, cut: datetime) -> list[dict]:
@@ -315,7 +336,11 @@ class Weekly:
         self.leave = load_leave()
         self.daily = {d: review.day_stats(self.leads, d) for d in self.days}
         self.team_days = [d for d in self.days if sum(s["dials"] >= WORKING_DIALS for s in self.daily[d].values()) >= TEAM_DAY_CALLERS]
+        if off_day_follow_ups(self.leads, self.days, self.team_days, self.cut):
+            self.daily = {d: review.day_stats(self.leads, d) for d in self.days}
         self.week = period_stats(self.leads, self.days[0], last, self.leave)
+        for c, n in self.off_day_returned(self.leads).items():
+            self.week[c]["returned"] += n
         self.lagging = lagging_days(self.daily, self.team_days, self.leave)
         self.plans = {d: p for d in self.days if (p := list_entries(os.path.join(plans_dir, f"plan_{d}.json"), side))}
         self.follow, self.by_group, self.gone = list_follow_through(self.plans, self.by_id)
@@ -349,8 +374,21 @@ class Weekly:
                 if m := mode_of(r["status"], r.get("payment_mode")):
                     self.month_by_caller[who(r["owner"])][m] += 1
         self.missed_fu = missed_follow_ups(self.leads, self.days[0], last, self.leave, self.cut)
-        self.unreturned = unreturned_calls(self.leads, self.days[0], last, self.leave, self.cut)
+        self.unreturned = [x for x in unreturned_calls(self.leads, self.days[0], last, self.leave, self.cut) if not self.next_day_back(x)]
         self.now_plan = list_entries(os.path.join(plans_dir, f"plan_{last + timedelta(days=1)}.json"), side)
+
+    def next_day_back(self, x: dict) -> bool:
+        """A lead's call on a day the team did not work, returned on the next day it worked."""
+        nxt = min((t for t in self.team_days if t > x["day"]), default=None)
+        return x["day"] not in self.team_days and bool(nxt and x["back"] and day_of(x["back"]) == nxt)
+
+    def off_day_returned(self, leads: list[dict]) -> Counter:
+        """caller -> leads' calls on days off returned on the next working day (counted as returned)."""
+        out = Counter()
+        for x in unreturned_calls(leads, self.days[0], self.last, self.leave, self.cut):
+            if self.next_day_back(x):
+                out[x["lead"]["caller"]] += len(x["times"])
+        return out
 
     # -- per caller ---------------------------------------------------------------------------------------------------
     def worked(self, c: str) -> int:
@@ -536,6 +574,7 @@ class Weekly:
         for h in HEADS:
             ls = [l for l in self.leads if bool(l.get("community")) == (h == HEADS[1])]
             st = sum(period_stats(ls, self.days[0], self.last, self.leave).values(), Counter())
+            st["returned"] += sum(self.off_day_returned(ls).values())
             wk = sum(self.head_week[h].values(), Counter())
             mr = self.month_rows[h]
             rec = sum(1 for r in mr if (r["status"] or "").strip().lower() in RECOVERED)
@@ -597,11 +636,19 @@ class Weekly:
             l = x["lead"]
             if l["caller"] != prev:
                 prev = l["caller"]
-                k = sum(1 for y in self.missed_fu if y["lead"]["caller"] == prev)
-                fu_rows.append(("grp", f"{prev} (TL {l['tl']}) — {k} missed"))
+                mine = [y for y in self.missed_fu if y["lead"]["caller"] == prev]
+                none = sum(1 for y in mine if not y["that_day"])
+                fu_rows.append(("grp", f"{prev} (TL {l['tl']}): {none} not called that day, {len(mine) - none} called that day "
+                                       "but not at the saved time"))
+            what = (f"<b>Not called that day.</b> Next call: {e(late(x['due'], x['next'], self.cut))}" if not x["that_day"] else
+                    "Called that day at " + ", ".join(f"{t.astimezone(IST):%H:%M}" for t in x["that_day"]) + ", not at the saved time")
+            note = re.sub(r"\s+", " ", x["note"]).strip()
+            note = note if len(note) <= 140 else note[:137].rsplit(" ", 1)[0] + "…"
+            set_how = ("Saved in LeadSquared" if x["source"] == "lsq" else "Agreed on a call or in a Note (reader's note)") + (
+                f'<br><span class="muted">“{e(note)}”</span>' if note else "")
             fu_rows.append([f"{x['due'].astimezone(IST):%a %d %b %H:%M}", f"<b>{e(l['name'])}</b><br>{e(l.get('label') or l['bootcamp'])}",
-                            "Saved in LeadSquared" if x["source"] == "lsq" else "Agreed on a call or in a Note",
-                            e(late(x["due"], x["next"], self.cut)), e(self.status_now(l))])
+                            set_how, what, e(self.status_now(l))])
+        fu_none = sum(1 for x in self.missed_fu if not x["that_day"])
         ret_rows, prev = [], None
         for x in self.unreturned:
             l = x["lead"]
@@ -614,15 +661,22 @@ class Weekly:
                              e(late(x["times"][0], x["back"], self.cut)), e(self.status_now(l))])
         n_ret = sum(len(x["times"]) for x in self.unreturned)
         return ('<div class="page lead">'
-                + f"<h2>Follow-ups missed: {len(self.missed_fu)} (leads, by caller)</h2>"
-                + '<p class="muted">A follow-up is kept when the lead is dialled from 15 minutes before to 2 hours after the time set. '
-                  "Agreed on a call: a time read from a transcript or Note (11:00 when only the day was agreed). Next dial: the first call to "
-                  "the lead after that time, by anyone in the team. Lead now: as on today's list.</p>"
-                + (table([("Due", "13%"), ("Lead", "30%"), ("Time set", "17%"), ("Next dial", "22%"), ("Lead now", "18%")], fu_rows)
+                + f"<h2>Follow-ups missed: {len(self.missed_fu)} ({fu_none} not called that day, {len(self.missed_fu) - fu_none} "
+                  "called that day but not at the saved time)</h2>"
+                + '<p class="muted">A call-back saved in LeadSquared is kept when the lead is dialled from 15 minutes before to 2 hours after '
+                  "its time (a time after 20:00 by a call the next day; one on a day the team did not work, by a call on its next working "
+                  "day). A time agreed on a call or in a Note (read from the transcript; "
+                  "11:00 when only the day was agreed) is kept by any call that day. Not held against the caller: a follow-up due on or "
+                  "after the day the lead paid or was dropped, one replaced before its time by a newer call-back or a real talk, and one "
+                  "with a Note on the lead written that day. Next call: the first call to the lead after the time, by anyone in the team. "
+                  "Lead now: as on today's list.</p>"
+                + (table([("Due", "11%"), ("Lead", "21%"), ("Time set, with the comment written then", "30%"), ("What happened", "24%"),
+                          ("Lead now", "14%")], fu_rows)
                    if fu_rows else "<p>None missed this week.</p>")
                 + "</div><div class=\"page lead\">"
                 + f"<h2>Leads' calls not returned the same day: {n_ret} calls (leads, by caller)</h2>"
-                + '<p class="muted">The lead called, nobody answered, and nobody from the team called the lead back that day.</p>'
+                + '<p class="muted">The lead called, nobody answered, and nobody from the team called the lead back that day (a call on '
+                  "a day the team did not work counts as returned when called back on the next working day).</p>"
                 + (table([("Lead called", "20%"), ("Lead", "34%"), ("First call back", "26%"), ("Lead now", "20%")], ret_rows)
                    if ret_rows else "<p>Every lead's call was returned the same day.</p>")
                 + "</div>")
