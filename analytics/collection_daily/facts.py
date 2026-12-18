@@ -45,9 +45,9 @@ def weekends(run_dir: str) -> list[tuple[str, str]]:
         d = os.path.join(run_dir, name)
         if name.startswith("w") and os.path.exists(os.path.join(d, "meta.json")):
             meta = json.load(open(os.path.join(d, "meta.json")))
-            days = {parse_tag(t)[1] for t in meta.get("bootcamps") or []}  # a weekend folder is fetched for one bootcamp day
-            if len(days) == 1:
-                out.append((d, days.pop()))
+            # a month's folder holds every bootcamp day tagged in that month: one entry per day (15 Dec 2026: the
+            # December folder gained the 12 Dec bootcamps and, read as one day only, was dropped with the 5 Dec leads)
+            out += [(d, day) for day in sorted({parse_tag(t)[1] for t in meta.get("bootcamps") or []} - {""})]
     return out
 
 
@@ -260,8 +260,9 @@ def collect(run_dir: str, cut: datetime, extras: bool = False) -> list[dict]:
     from analytics.collection_daily.timelines import load_notes  # timelines reads facts' output, not the other way
     notes = load_notes(run_dir)
     out = []
+    loaded: dict[str, tuple] = {}
     for d, day in weekends(run_dir):
-        leads, hist, meta = load(d)
+        leads, hist, meta = loaded.get(d) or loaded.setdefault(d, load(d))
         _HISTS[d] = hist
         groups = meta.get("member_groups") or {}
         team = hierarchy(groups)

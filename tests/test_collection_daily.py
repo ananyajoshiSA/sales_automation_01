@@ -143,6 +143,17 @@ def test_cut_is_the_earliest_weekend_read(tmp_path):
     assert facts.read_at(str(tmp_path)) == ist("2026-11-17 16:47")
 
 
+def test_a_month_folder_with_two_bootcamp_days_keeps_both(tmp_path):
+    # 15 Dec 2026: the December folder gained the 12 Dec bootcamps and was dropped, 5 Dec leads and all
+    (tmp_path / "w6").mkdir()
+    (tmp_path / "w6" / "meta.json").write_text(json.dumps({"fetched_at_utc": "2026-12-15 02:27:24", "bootcamps": [
+        "US Accounting Bootcamp Collection - 5th December'26", "Strategic HR Bootcamp Collection - 12th December'26",
+        "Women AI Bootcamp Collections - 5th December'26", "Bootcamp Collection - no date"]}))
+    d = str(tmp_path / "w6")
+    assert facts.weekends(str(tmp_path)) == [(d, "2026-12-05"), (d, "2026-12-12")]
+    assert (facts.read_at(str(tmp_path)) - ist("2026-12-15 07:57")).total_seconds() == 24
+
+
 def test_a_week_without_pick_up_despite_calls_turns_cold():
     cut = ist("2026-11-17 20:00")
     calls = [call(f"2026-11-{d} {h}:00", answered=False) for d in range(10, 18) for h in (11, 16)]
