@@ -282,6 +282,9 @@ About ten pages, in this order:
 
     python -m analytics.collection_daily.weekly <run_dir> <last day> <start-of-week pool.xlsx> <out_dir> [--side Mayur]
 
+For Puja's (Anmol's) team pass `--side "Puja / Anmol"`. Only collection leads count: the sales and chat-failure leads
+that team's daily lists also carry stay out of the review.
+
 The week is the seven days ending on the last day. Each day's list is `exports/collection_daily/plan_<day>.json`; the
 cards are `<runs>/<day>/feedback/out*.json`. A lead on a list three days counts three times; a lead that has left the
 team since is left out and counted in the notes. Community money compares `community/community.xlsx` of the run with

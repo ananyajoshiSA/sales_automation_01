@@ -62,10 +62,13 @@ def days_of(last: date) -> list[date]:
 
 
 def list_entries(plan_path: str, side: str) -> dict[str, dict]:
-    """The day's call list for one team: lead id -> {caller, group, ...}; empty when no list was built that day."""
+    """The day's collection call list for one team: lead id -> {caller, group, ...}; empty when no list was built that
+    day. The sales and chat-failure leads some teams' lists also carry (kind "sales" / "chatfail") are not collection
+    work and stay out of this review."""
     if not os.path.exists(plan_path):
         return {}
-    return {k: v for k, v in json.load(open(plan_path))["leads"].items() if v.get("side") == side}
+    return {k: v for k, v in json.load(open(plan_path))["leads"].items()
+            if v.get("side") == side and v.get("kind", "collection") == "collection"}
 
 
 def list_follow_through(plans: dict[date, dict], by_id: dict[str, dict]) -> tuple[dict, dict, int]:
@@ -741,7 +744,8 @@ class Weekly:
                "This week's daily reports from Tue 15 Dec to Fri 18 Dec left out the 5 Dec and 12 Dec bootcamp leads (a fault in "
                "reading the December folder, fixed on 18 Dec). Their calls are counted here; they were not on those days' lists."]
         if self.gone:
-            out.append(f"{self.gone} lead-days on the lists are of leads no longer with the team and are left out of list follow-through.")
+            out.append(f"{self.gone} lead-days on the lists are of leads no longer with the team (moved to another owner since) and "
+                       "are left out of list follow-through.")
         if self.money["has_start"]:
             out.append(f"Money: pool sheet downloads of {self.money['read_start']:%a %d %b %H:%M} and {self.money['read_now']:%a %d %b %H:%M} IST; "
                        "recovered means paid in full, on instalments or loan disbursed, as the sheet's MIS counts it.")

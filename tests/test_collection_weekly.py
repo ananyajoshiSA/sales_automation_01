@@ -120,3 +120,16 @@ def test_a_follow_up_on_a_day_off_is_kept_by_a_call_on_the_next_working_day():
     l = full_lead([(at(10, 50, mon), True)], [{"set_at": at(17, 0, date(2026, 12, 11)), "due": at(11, 0, sat), "kept": False, "source": "talk"}])
     assert weekly.off_day_follow_ups([l], weekly.days_of(date(2026, 12, 17)), [date(2026, 12, 11), mon], at(20, 0, mon)) == 1
     assert l["follow_ups"][0]["kept"] is True
+
+
+def test_list_entries_keep_only_the_teams_collection_leads(tmp_path):
+    import json
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps({"leads": {
+        "1": {"side": "Puja / Anmol", "kind": "collection", "group": 1},
+        "2": {"side": "Puja / Anmol", "kind": "sales", "group": 1},
+        "3": {"side": "Puja / Anmol", "kind": "chatfail", "group": 1},
+        "4": {"side": "Mayur", "group": 1},
+        "5": {"side": "Puja / Anmol", "group": 2}}}))
+    assert set(weekly.list_entries(str(path), "Puja / Anmol")) == {"1", "5"}
+    assert weekly.list_entries(str(tmp_path / "none.json"), "Mayur") == {}
