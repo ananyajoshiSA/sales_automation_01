@@ -21,7 +21,7 @@ import json
 import os
 from datetime import date, datetime
 
-from analytics.collection_daily import extra, facts, morning, timelines
+from analytics.collection_daily import coverage, extra, facts, morning, timelines
 from integrations.timeutil import IST
 
 
@@ -92,6 +92,9 @@ def main(argv: list[str] | None = None) -> None:
     a = ap.parse_args(argv)
     cut = facts.read_at(a.run_dir)  # the data's own time, not the clock: a dial after the fetch is not "missed"
     leads = facts.collect(a.run_dir, cut, extras=True)
+    if a.cmd in ("prepare", "morning"):  # stops when a bootcamp's leads are missing (the 15-18 Dec 2026 fault)
+        for g in coverage.check(a.run_dir, leads):
+            print("Bootcamp coverage:", g)
     if a.cmd == "prepare":
         # sales and chat/failed-payment leads nobody has talked to, with no Notes, are graded without a reader
         notes = timelines.load_notes(a.run_dir)

@@ -47,7 +47,11 @@ def weekends(run_dir: str) -> list[tuple[str, str]]:
             meta = json.load(open(os.path.join(d, "meta.json")))
             # a month's folder holds every bootcamp day tagged in that month: one entry per day (15 Dec 2026: the
             # December folder gained the 12 Dec bootcamps and, read as one day only, was dropped with the 5 Dec leads)
-            out += [(d, day) for day in sorted({parse_tag(t)[1] for t in meta.get("bootcamps") or []} - {""})]
+            days = {parse_tag(t)[1] for t in meta.get("bootcamps") or []}
+            if "" in days:  # a tag with no readable date would drop its leads unseen: stop instead
+                raise SystemExit(f"{d}: a bootcamp tag without a readable date: "
+                                 + ", ".join(t for t in meta["bootcamps"] if not parse_tag(t)[1]))
+            out += [(d, day) for day in sorted(days)]
     return out
 
 

@@ -148,10 +148,18 @@ def test_a_month_folder_with_two_bootcamp_days_keeps_both(tmp_path):
     (tmp_path / "w6").mkdir()
     (tmp_path / "w6" / "meta.json").write_text(json.dumps({"fetched_at_utc": "2026-12-15 02:27:24", "bootcamps": [
         "US Accounting Bootcamp Collection - 5th December'26", "Strategic HR Bootcamp Collection - 12th December'26",
-        "Women AI Bootcamp Collections - 5th December'26", "Bootcamp Collection - no date"]}))
+        "Women AI Bootcamp Collections - 5th December'26"]}))
     d = str(tmp_path / "w6")
     assert facts.weekends(str(tmp_path)) == [(d, "2026-12-05"), (d, "2026-12-12")]
     assert (facts.read_at(str(tmp_path)) - ist("2026-12-15 07:57")).total_seconds() == 24
+
+
+def test_a_bootcamp_tag_without_a_date_stops_the_run(tmp_path):
+    (tmp_path / "w6").mkdir()
+    (tmp_path / "w6" / "meta.json").write_text(json.dumps({"bootcamps": [
+        "US Accounting Bootcamp Collection - 5th December'26", "Bootcamp Collection - no date"]}))
+    with pytest.raises(SystemExit, match="no date"):
+        facts.weekends(str(tmp_path))
 
 
 def test_a_week_without_pick_up_despite_calls_turns_cold():

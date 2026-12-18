@@ -268,3 +268,18 @@ leads on each day's list dialled that day, the leads named in the feedback card'
 The week is the seven days ending on the last day. Each day's list is `exports/collection_daily/plan_<day>.json`; the
 cards are `<runs>/<day>/feedback/out*.json`. A lead on a list three days counts three times; a lead that has left the
 team since is left out and counted in the notes.
+
+## Bootcamp coverage guard (added 18 Dec 2026)
+
+After the 5 Dec and 12 Dec bootcamps fell out of both teams' reports from 15 to 18 Dec, `prepare` and `morning`
+check every run before anything is graded or listed (`analytics/collection_daily/coverage.py`;
+`python -m analytics.collection_daily.coverage <run_dir>` runs it alone):
+
+- **Stops** when a bootcamp's tagged leads with the teams' callers were downloaded (counted straight from each
+  folder's `tagged_leads.json`) but half or more are missing from the reports, or when a bootcamp in the pool sheet
+  (collection month and the month before) has no tagged leads downloaded at all.
+- **Lists** a smaller gap (5+ leads and 5%+) between the pool sheet and the reports per team and bootcamp, so the
+  report notes can explain it; a new bootcamp still with the AD shows up here too.
+- `facts.weekends` stops on a bootcamp tag with no readable date instead of skipping it.
+
+Run alone on 18 Dec it lists two Puja / Anmol gaps: 31 Oct (54 of the sheet's 64) and 28 Nov (49 of 58).
