@@ -256,18 +256,31 @@ folder is now its own entry.
 
 ## Weekly review (sample 18 Dec 2026, Mayur's team)
 
-Team and caller numbers only, no lead lists, at most three pages: the month's recovery against the start of the week,
-money received and leads recovered or dropped between two pool-sheet downloads, dials and real talks day by day, each
-caller's effort (days with 20+ dials, dials and leads a day, real talks, talk hours, follow-ups kept, leads' calls
-returned the same day, lagging and dialer flags) and how closely each caller followed the daily report (priority
-leads on each day's list dialled that day, the leads named in the feedback card's three to-dos dialled that day, the
-48-hour clock), and what to act on next week.
+About ten pages, in this order:
+1. The month's recovery against the start of the week, money and leads recovered or dropped between two sheet
+   downloads, dials and real talks day by day, and what to act on next week.
+2. Each head (bootcamp and community collections): open leads, dials, real talks, follow-ups kept, leads' calls
+   returned the same day, LeadSquared enrolments, newly recovered and money this week, the month's recovery and what
+   is still due. Then how recovered leads paid (one shot, instalments, EMI, loan), per head and per caller.
+3. Each caller's effort and quality, and how closely each followed the daily report (priority leads on each day's
+   list dialled that day, the feedback card's named to-dos, the 48-hour clock).
+4. The team's list follow-through by group, and notes on the numbers.
+5. The leads behind every missed follow-up (time due, saved or agreed, the next dial, the lead now) and every lead's
+   call not returned the same day (when the lead called, the first call back, the lead now), by caller.
+6. A report card: per caller, each area marked Good / OK / Poor against this report's own bars, a grade A–D and one
+   focus for next week.
 
     python -m analytics.collection_daily.weekly <run_dir> <last day> <start-of-week pool.xlsx> <out_dir> [--side Mayur]
 
 The week is the seven days ending on the last day. Each day's list is `exports/collection_daily/plan_<day>.json`; the
 cards are `<runs>/<day>/feedback/out*.json`. A lead on a list three days counts three times; a lead that has left the
-team since is left out and counted in the notes.
+team since is left out and counted in the notes. Community money compares `community/community.xlsx` of the run with
+the one beside the start-of-week pool sheet.
+
+Payment modes (added 18 Dec 2026): the sheets mark both EMI and loans "disbursed" with the financier's name. EMI here
+is PayU and Shopse (card and cardless EMI, `EMI_PARTNERS`); every other financier is a loan; instalments are
+LawSikho's own part payments. To be confirmed with the user. The third head, fresh leads, is left out until it is
+agreed which leads count as fresh.
 
 ## Bootcamp coverage guard (added 18 Dec 2026)
 

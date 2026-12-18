@@ -43,3 +43,56 @@ def test_lagging_needs_two_of_three_measures_below_seventy_percent():
            "C": Counter(dials=60, real=9, talk_secs=1000), "D": Counter(dials=95, real=5, talk_secs=2900),
            "E": Counter(dials=0)}
     assert dict(weekly.lagging_days({DAY: day}, [DAY], {})) == {"C": [DAY]}
+
+
+def test_payment_mode_from_status_and_financier():
+    assert weekly.mode_of("One shot", "LawSikho") == "One shot"
+    assert weekly.mode_of("Disbursed", "Amount recovered in Lawsikho one shot") == "One shot"  # community sheet wording
+    assert weekly.mode_of("Installments", "PayU") == "Instalments"
+    assert weekly.mode_of("Disbursed", "2nd installment") == "Instalments"
+    assert weekly.mode_of("Disbursed", "Amount received from Shopse") == "EMI"
+    assert weekly.mode_of("disbursed", "PayU") == "EMI"
+    assert weekly.mode_of("Disbursed", "Fibe") == "Loan"
+    assert weekly.mode_of("Disbursed", "LawSikho") == "Paid, mode not stated"
+    assert weekly.mode_of("Booking fees received", "LawSikho") is None and weekly.mode_of("Drop", "") is None
+
+
+def test_sheet_week_counts_money_and_new_recoveries_per_owner():
+    row = lambda phone, st, got, mode="LawSikho", owner="A": {"phone": phone, "bootcamp_raw": "B", "status": st, "received": got,
+                                                             "payment_mode": mode, "owner": owner}
+    start = [row("1", "Booking fees received", 5000), row("2", "Booking fees received", 5000), row("3", "Disbursed", 50000, "Fibe")]
+    now = [row("1", "Disbursed", 50000, "PayU"), row("2", "Drop", 5000), row("3", "Disbursed", 50000, "Fibe"),
+           row("4", "One shot", 60000)]  # lead 4 is new since the start: its money was the sale's
+    assert weekly.sheet_week(now, start)["A"] == Counter(cash=45000, recovered=1, EMI=1, dropped=1)
+
+
+def full_lead(calls=(), follow_ups=(), caller="A") -> dict:
+    return {"lead_id": "1", "name": "Ravi Kumar", "caller": caller, "tl": "T", "follow_ups": list(follow_ups),
+            "calls": [{"t": t, "out": out, "answered": False, "dur": 0, "by": caller} for t, out in calls]}
+
+
+def test_missed_follow_ups_list_the_next_dial_and_skip_kept_or_open_ones():
+    fus = [{"due": at(11), "kept": False, "source": "lsq"}, {"due": at(15), "kept": True, "source": "lsq"},
+           {"due": at(19), "kept": None, "source": "agreed"}]
+    l = full_lead([(at(16), True)], fus)
+    got = weekly.missed_follow_ups([l], DAY, DAY, {}, at(20))
+    assert [(x["due"], x["next"]) for x in got] == [(at(11), at(16))]
+    assert weekly.missed_follow_ups([l], DAY, DAY, {"A": [(DAY, DAY)]}, at(20)) == []  # on leave that day
+
+
+def test_unreturned_calls_group_a_leads_calls_by_day():
+    nxt = DAY + timedelta(days=1)
+    l = full_lead([(at(10), False), (at(10, 30), True), (at(17), False), (at(18), False), (at(9, 15, nxt), True)])
+    got = weekly.unreturned_calls([l], DAY, DAY, {}, at(12, 0, nxt))
+    assert [(x["day"], x["times"], x["back"]) for x in got] == [(DAY, [at(17), at(18)], at(9, 15, nxt))]
+    assert weekly.late(at(17), at(9, 15, nxt), at(12, 0, nxt)).endswith("(next day)")
+
+
+def test_report_card_grade_and_focus():
+    assert weekly.grade({"days": "Good", "list": "Good"}) == "A"
+    assert weekly.grade({"days": "Good", "list": "OK"}) == "B"
+    assert weekly.grade({"days": "Poor", "list": "OK"}) == "C"
+    assert weekly.grade({"days": "Poor", "fu": "Poor"}) == "D"
+    assert weekly.focus({"effort": "OK", "fu": "Poor", "days": "Good"}) == weekly.FOCUS["fu"]
+    assert weekly.focus({"effort": "Good"}) == "Keep it up"
+    assert weekly.mark(0.69, 1.0, 0.7) == "Poor" and weekly.mark(85, 80, 70) == "Good"
