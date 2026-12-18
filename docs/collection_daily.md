@@ -246,3 +246,25 @@ Hot and warm leads). The calling team gets its PDF:
 Its caller feedback is read from `feedback/calling/out*.json` (a caller can be in a collection team as well). Every lead
 list in it (will pay today, call-backs for today, follow-ups not called, Hot and warm leads, the 48-hour tracker) is
 grouped by caller, a heading row per caller with the count (the user, 11 Dec 2026).
+
+## A month's folder holds every bootcamp day (fixed 18 Dec 2026)
+
+The December folder (`w6`, fetched for the whole month) gained the 12 Dec bootcamps on 15 Dec. `facts.weekends` kept
+only folders with a single bootcamp day, so from 15 to 18 Dec the 5 Dec and 12 Dec bootcamp leads were missing from
+both teams' call lists and caller numbers (money was right: it comes from the pool sheet). Each bootcamp day in a
+folder is now its own entry.
+
+## Weekly review (sample 18 Dec 2026, Mayur's team)
+
+Team and caller numbers only, no lead lists, at most three pages: the month's recovery against the start of the week,
+money received and leads recovered or dropped between two pool-sheet downloads, dials and real talks day by day, each
+caller's effort (days with 20+ dials, dials and leads a day, real talks, talk hours, follow-ups kept, leads' calls
+returned the same day, lagging and dialer flags) and how closely each caller followed the daily report (priority
+leads on each day's list dialled that day, the leads named in the feedback card's three to-dos dialled that day, the
+48-hour clock), and what to act on next week.
+
+    python -m analytics.collection_daily.weekly <run_dir> <last day> <start-of-week pool.xlsx> <out_dir> [--side Mayur]
+
+The week is the seven days ending on the last day. Each day's list is `exports/collection_daily/plan_<day>.json`; the
+cards are `<runs>/<day>/feedback/out*.json`. A lead on a list three days counts three times; a lead that has left the
+team since is left out and counted in the notes.
