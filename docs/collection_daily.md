@@ -303,7 +303,12 @@ check every run before anything is graded or listed (`analytics/collection_daily
 
 - **Stops** when a bootcamp's tagged leads with the teams' callers were downloaded (counted straight from each
   folder's `tagged_leads.json`) but half or more are missing from the reports, or when a bootcamp in the pool sheet
-  (collection month and the month before) has no tagged leads downloaded at all.
+  (collection month and the month before) has no tagged leads downloaded at all although LeadSquared has a
+  Bootcamp collections tag for its date.
+- **Lists, not stops,** a pool-sheet bootcamp LeadSquared has no tag for yet. Tags are made after a bootcamp ends
+  (12 Dec was tagged on 15 Dec; on 21 Dec the 19–21 Dec bootcamp was in the sheet, untagged). Each folder's
+  `meta.json` keeps `tag_days`, every bootcamp day LeadSquared has a tag for; a run whose folders predate it stops
+  as before.
 - **Lists** a smaller gap (5+ leads and 5%+) between the pool sheet and the reports per team and bootcamp, so the
   report notes can explain it; a new bootcamp still with the AD shows up here too.
 - `facts.weekends` stops on a bootcamp tag with no readable date instead of skipping it.

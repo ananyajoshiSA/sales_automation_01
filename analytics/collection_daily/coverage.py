@@ -8,7 +8,9 @@ separately, straight from the downloaded files, so a fault in reading the folder
 when
 - a bootcamp's downloaded leads with the teams' callers are mostly (half or more) missing from the reports: the
   reports dropped them (the 18 Dec fault);
-- a bootcamp in the pool sheet has no tagged leads downloaded at all: the download did not cover it.
+- a bootcamp in the pool sheet has no tagged leads downloaded at all while LeadSquared has a tag for it: the download
+  did not cover it. A bootcamp LeadSquared has no tag for yet (tags are made after a bootcamp ends: the 12 Dec one
+  was tagged on 15 Dec) is listed, not stopped on.
 A smaller gap (5+ leads and 5%+) between the sheet and the reports for a team and bootcamp is listed, to explain in
 the report notes; a new bootcamp still with the AD, not yet given to callers, shows up here too.
 
@@ -34,13 +36,19 @@ class CoverageError(SystemExit):
     pass
 
 
-def downloaded(run_dir: str) -> tuple[Counter, Counter]:
-    """(tagged leads per bootcamp day, of which owned by a collection team's caller) in every folder of the run,
-    read from the files themselves."""
+def downloaded(run_dir: str) -> tuple[Counter, Counter, set[str] | None]:
+    """(tagged leads per bootcamp day, of which owned by a collection team's caller, the bootcamp days LeadSquared has
+    a tag for or None when a folder does not say) in every folder of the run, read from the files themselves."""
     tagged, with_callers = Counter(), Counter()
+    tag_days: set[str] | None = set()
     for meta_path in sorted(glob.glob(os.path.join(run_dir, "w*", "meta.json"))):
         d = os.path.dirname(meta_path)
-        callers = set(json.load(open(meta_path)).get("team_callers") or [])
+        meta = json.load(open(meta_path))
+        callers = set(meta.get("team_callers") or [])
+        if tag_days is not None and "tag_days" in meta:
+            tag_days |= set(meta["tag_days"])
+        else:
+            tag_days = None
         path = os.path.join(d, "tagged_leads.json")
         if not os.path.exists(path):
             continue
@@ -49,13 +57,13 @@ def downloaded(run_dir: str) -> tuple[Counter, Counter]:
             if day:
                 tagged[day] += 1
                 with_callers[day] += (l.get("OwnerIdName") or "").strip() in callers
-    return tagged, with_callers
+    return tagged, with_callers, (tag_days or None)
 
 
-def assess(sheet: dict[tuple[str, str], int], read: dict[tuple[str, str], int], tagged: Counter, with_callers: Counter
-           ) -> tuple[list[str], list[str]]:
-    """(problems that stop the run, gaps to list) from the sheet's and the reports' leads per (team, bootcamp day) and
-    the downloaded tagged leads per bootcamp day."""
+def assess(sheet: dict[tuple[str, str], int], read: dict[tuple[str, str], int], tagged: Counter, with_callers: Counter,
+           tag_days: set[str] | None = None) -> tuple[list[str], list[str]]:
+    """(problems that stop the run, gaps to list) from the sheet's and the reports' leads per (team, bootcamp day),
+    the downloaded tagged leads per bootcamp day and the days LeadSquared has a tag for (None: not known)."""
     stops, gaps = [], []
     read_day = Counter()
     for (_, day), n in read.items():
@@ -68,7 +76,10 @@ def assess(sheet: dict[tuple[str, str], int], read: dict[tuple[str, str], int], 
         got = read.get((side, day), 0)
         if n < GAP_LEADS:
             continue
-        if not tagged[day]:
+        if not tagged[day] and tag_days is not None and day not in tag_days:
+            gaps.append(f"{side}, {day} bootcamp: {n} leads in the pool sheet, but LeadSquared has no Bootcamp collections "
+                        "tag for this bootcamp yet, so it is not in the reports until it is tagged.")
+        elif not tagged[day]:
             stops.append(f"{side}, {day} bootcamp: the pool sheet has {n} leads but none were downloaded from LeadSquared. "
                          "The download did not cover this bootcamp.")
         elif n - got >= GAP_LEADS and n - got >= GAP_SHARE * n:

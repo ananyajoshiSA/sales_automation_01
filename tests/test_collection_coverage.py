@@ -42,5 +42,17 @@ def test_downloaded_counts_come_from_the_files(tmp_path):
         {"mx_Bootcamp_collections": "Women AI Bootcamp Collections - 5th December'26", "OwnerIdName": "Asha"},
         {"mx_Bootcamp_collections": "Women AI Bootcamp Collections - 5th December'26", "OwnerIdName": "AD"},
         {"mx_Bootcamp_collections": "Strategic HR Bootcamp Collection - 12th December'26", "OwnerIdName": "Asha "}]))
-    tagged, with_callers = coverage.downloaded(str(tmp_path))
+    tagged, with_callers, tag_days = coverage.downloaded(str(tmp_path))
     assert tagged == {"2026-12-05": 2, "2026-12-12": 1} and with_callers == {"2026-12-05": 1, "2026-12-12": 1}
+    assert tag_days is None  # an older folder does not say which tags LeadSquared has
+    (w / "meta.json").write_text(json.dumps({"team_callers": ["Asha"], "tag_days": ["2026-12-05", "2026-12-12"]}))
+    assert coverage.downloaded(str(tmp_path))[2] == {"2026-12-05", "2026-12-12"}
+
+
+def test_a_bootcamp_leadsquared_has_not_tagged_yet_is_listed_not_stopped():
+    # 21 Dec 2026: the 19-21 Dec bootcamp was in the pool sheet before LeadSquared had its collections tag
+    tag_days = {"2026-12-05", "2026-12-12"}
+    stops, gaps = coverage.assess({(M, "2026-12-19"): 49}, {}, Counter(), Counter(), tag_days)
+    assert stops == [] and "no Bootcamp collections tag" in gaps[0]
+    stops, _ = coverage.assess({(M, "2026-12-12"): 49}, {}, Counter(), Counter(), tag_days)
+    assert stops and "did not cover" in stops[0]  # tagged in LeadSquared but not downloaded: still a stop

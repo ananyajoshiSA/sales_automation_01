@@ -46,7 +46,9 @@ def main(first_month: str, last_month: str, out_dir: str, bootcamp_day: str | No
     ids = os.path.join(out_dir, "ids.json")
     json.dump([l["ProspectID"] for l in leads], open(ids, "w"))
     fetch_histories(ids, os.path.join(out_dir, "hist.jsonl"))
-    json.dump({"fetched_at_utc": now_utc().strftime("%Y-%m-%d %H:%M:%S"), "bootcamps": tags,
+    # every bootcamp day LeadSquared has a tag for, so the coverage guard can tell "not tagged yet" from "not downloaded"
+    tag_days = sorted({d for o in field.get("Options") or [] if (d := parse_tag(o.get("Value") or "")[1])})
+    json.dump({"fetched_at_utc": now_utc().strftime("%Y-%m-%d %H:%M:%S"), "bootcamps": tags, "tag_days": tag_days,
                "months": [first_month, last_month], "team_of_owner": team_of_owner,
                "team_callers": team_callers,
                "member_groups": {f"{u.get('FirstName') or ''} {u.get('LastName') or ''}".strip(): u.get("MemberOfGroups") or []
