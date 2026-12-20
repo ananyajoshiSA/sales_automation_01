@@ -475,3 +475,11 @@ def test_a_call_back_saved_for_after_the_calling_day_is_kept_by_a_call_the_next_
     assert follow_ups(lead, t(15, 21)) == [{"set_at": t(14, 20, 34), "due": t(14, 23), "kept": True, "note": "will share documents"}]
     lead["calls"].pop()
     assert follow_ups(lead, t(15, 12))[0]["kept"] is None and follow_ups(lead, t(15, 21))[0]["kept"] is False
+
+
+def test_a_monday_report_reviews_friday():
+    from datetime import date
+    from analytics.collection_daily.review import last_working_day
+    assert last_working_day(date(2026, 12, 21)) == date(2026, 12, 18)  # Monday -> Friday
+    assert last_working_day(date(2026, 12, 18)) == date(2026, 12, 17)  # Friday -> Thursday
+    assert last_working_day(date(2026, 12, 20)) == date(2026, 12, 18)  # Sunday -> Friday

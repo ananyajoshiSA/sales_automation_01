@@ -210,7 +210,7 @@ class TeamPDF:
         months = sorted({l.get("month") or "" for l in self.leads} - {""})
         self.now_name = month_name(months[-1]) if months else ""
         self.before_name = " and ".join(month_name(m) for m in sorted({r[0]["month"] for r in self.earlier_rows}))
-        self.cut, self.day, self.yday = cut, day, day - timedelta(days=1)
+        self.cut, self.day, self.yday = cut, day, review.last_working_day(day)
         # a list built for another day (none was built for the previous day) is not compared with the previous day's calls
         self.has_list = prev.get("day") == self.yday.isoformat()
         self.prev = {k: v for k, v in prev.get("leads", {}).items() if k in self.by_id} if self.has_list else {}
@@ -223,7 +223,7 @@ class TeamPDF:
         team = [l for l in leads if l["side"] == side]
         mine = {l["caller"] for l in self.leads}
         self.stats = {c: v for c, v in review.day_stats(team, self.yday).items() if c in mine}
-        self.stats_before = {c: v for c, v in review.day_stats(team, self.yday - timedelta(days=1)).items() if c in mine}
+        self.stats_before = {c: v for c, v in review.day_stats(team, review.last_working_day(self.yday)).items() if c in mine}
         self.ads = sorted({l["ad"] for l in self.leads})
         # Mayur's team: enrolments from the team's enrolment sheet as well as LeadSquared (the user, 26 Nov 2026)
         self.enrol_src = "enrolment sheet or LeadSquared" if any("enrolled_sheet" in l for l in self.leads) else "LeadSquared stage"
@@ -350,7 +350,7 @@ class TeamPDF:
 
     def review_page(self) -> str:
         y, b = self.team_day(self.stats), self.team_day(self.stats_before)
-        yd, bd = f"{self.yday:%a %d %b}", f"{self.yday - timedelta(days=1):%a %d %b}"
+        yd, bd = f"{self.yday:%a %d %b}", f"{review.last_working_day(self.yday):%a %d %b}"
         enrolled = [l for l in self.leads if review.on(l.get("enrolled_at"), self.yday)]
         # the green summary box is gone (the user, 19 Nov): its numbers are the scorecard's; only the names were its own
         who = ('<p class="muted">Enrolled on ' + f'{self.yday:%A}: ' + ", ".join(f'{e(l["name"])} ({e(l["caller"])})' for l in enrolled) + ".</p>"
@@ -497,7 +497,7 @@ class TeamPDF:
         idle = [c for c in self.callers if not self.stats[c]["dials"]]
         morning_fu = sum(1 for _, _, p in self.rows if p["group"] == 1 and p["due"] and p["due"].astimezone(IST).hour < 15)
         rows = [("09:45", "Payment links, EMI sheets and the callers' lists ready.", "Missing → get them from finance before 10:00."),
-                ("10:00", "Attendance and dialler: every caller logged in and dialling." + (f" No calls yesterday: {', '.join(idle)}." if idle else ""),
+                ("10:00", "Attendance and dialler: every caller logged in and dialling." + (f" No calls on {self.yday:%A}: {', '.join(idle)}." if idle else ""),
                  "Absent → their follow-ups and 48-hour leads go to a caller present, with a note."),
                 ("10:30", f"Missed calls from leads called back first ({unret} on the lists).", "Not returned by 10:30 → call it yourself or reassign."),
                 ("12:00", "Payments promised for today done (priority group 1).", "Not paid → join the next call; fix the exact time today."),

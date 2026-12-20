@@ -16,6 +16,15 @@ from analytics.collection_daily.timelines import events
 from integrations.timeutil import IST
 
 
+def last_working_day(day: date) -> date:
+    """The weekday before ``day``: a Monday report reviews Friday, the day the last list was made for (a Sunday has
+    next to no calls; 21 Dec 2026 reviewed Sunday's single dial and skipped Friday's list)."""
+    d = day - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
+
+
 def on(t: datetime | None, day: date) -> bool:
     return bool(t) and t.astimezone(IST).date() == day
 

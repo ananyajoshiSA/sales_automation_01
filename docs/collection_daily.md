@@ -80,6 +80,9 @@ PYTHONPATH=. .venv/bin/python scripts/fetch_lead_notes.py 2026-10-21 $D/notes.js
 
 Every time in the reports is measured against when the data was read (the earliest weekend fetch), not the clock.
 
+The review part of each PDF covers the last weekday (`review.last_working_day`): a Monday report reviews Friday, the
+day the last list was made for, not Sunday (changed 21 Dec 2026).
+
 4. Build the morning list for the next day:
 
 ```bash

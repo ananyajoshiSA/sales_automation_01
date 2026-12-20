@@ -204,7 +204,8 @@ class Management:
 
     def __init__(self, side: str, run_dir: str, day: date, prev_pool: str, week_ago_pool: str, compliance: list[dict],
                  paid_as_enrolled: bool = False):
-        self.side, self.day, self.yday = side, day, day - timedelta(days=1)
+        self.side, self.day, self.yday = side, day, review.last_working_day(day)
+        self.since = "yesterday" if self.yday == day - timedelta(days=1) else f"{self.yday:%A}"
         self.cut = facts.read_at(run_dir)
         leads = [l for l in facts.collect(run_dir, self.cut) if l["side"] == side]
         judged = judged_on(os.path.join(run_dir, "judgements.json"), self.cut.astimezone(IST).date())
@@ -541,7 +542,7 @@ class Management:
                ("Bootcamps with no payment", ("<br>".join(f"{e(b['name'])}: {lakh(b['open_rs'])} still to collect" for b in stuck[:3]) or "None")
                 if self.has_prev else "Not shown today")]
         tb = lambda rows: ('<table>' + "".join(f'<tr><td style="width:36%"><b>{e(a)}</b></td><td>{b}</td></tr>' for a, b in rows) + "</table>")
-        return ('<h2>Since yesterday morning</h2><div class="two"><div><h3 class="ok">What worked</h3>' + tb(good)
+        return (f'<h2>Since {self.since} morning</h2><div class="two"><div><h3 class="ok">What worked</h3>' + tb(good)
                 + '</div><div><h3 class="bad">What did not work</h3>' + tb(bad) + "</div></div>"
                 + '<p class="muted">'
                 + (f'Money received means payments entered in the pool sheet between {self.prev_read:%a %d %b %H:%M} and '
@@ -618,7 +619,7 @@ class Management:
                          (f"Received since {e(self.window)}", "12%"), ("Callers with the most to collect: leads (₹)", "32%")], rows, {i: "n" for i in range(1, 5)})
                 + '<ul class="notes"><li>"Still to collect" counts leads who have paid only the booking fee. "Recovered" counts leads whose loan was '
                   'disbursed, who paid in one go, or who are on instalments, as in the pool sheet MIS.</li>'
-                  '<li>Red means under 50% recovered (for bootcamps held a week ago or more), or no payment since yesterday morning.</li></ul>')
+                  '<li>Red means under 50% recovered (for bootcamps held a week ago or more), or no payment since ' + self.since + ' morning.</li></ul>')
 
     # -- page 3 -----------------------------------------------------------------------------------------------------
     def callers(self) -> str:

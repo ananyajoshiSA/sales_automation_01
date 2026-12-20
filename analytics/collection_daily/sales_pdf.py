@@ -95,7 +95,7 @@ def hot_warm(rows: list[tuple], day: date, by_caller: bool = False) -> tuple[str
 
 def kind_section(kind: str, leads: list[dict], rows: list[tuple], cut: datetime, day: date, tl_of, number: str = "") -> str:
     """A collection team PDF's page for its sales or chat/failed-payment leads."""
-    yday = day - timedelta(days=1)
+    yday = review.last_working_day(day)
     s = review.day_stats(leads, yday)
     y = Counter()
     for v in s.values():
@@ -127,7 +127,7 @@ class CallingPDF:
                  other: Counter):
         self.leads = [l for l in leads if l["side"] == CALLING]
         self.rows = [r for r in rows if r[0]["side"] == CALLING]
-        self.cut, self.day, self.yday = cut, day, day - timedelta(days=1)
+        self.cut, self.day, self.yday = cut, day, review.last_working_day(day)
         self.feedback, self.notes, self.other = feedback, notes, other
         self.has_list = prev.get("day") == self.yday.isoformat()
         ids = {l["lead_id"] for l in self.leads}
@@ -189,7 +189,7 @@ class CallingPDF:
 
     def missed(self) -> str:
         if not self.has_list:
-            return f'<p class="muted">No list was made for {self.yday:%A}, so yesterday\'s follow-ups are not compared with a list.</p>'
+            return f'<p class="muted">No list was made for {self.yday:%A}, so that day\'s follow-ups are not compared with a list.</p>'
         out = []
         for l in self.leads:
             p = self.prev.get(l["lead_id"])
@@ -222,7 +222,7 @@ class CallingPDF:
         idle = [c for c in self.callers if not self.stats.get(c, Counter())["dials"]]
         return ('<div class="page"><h1>4. Feedback to give each caller</h1>'
                 f'<p class="muted">From {self.yday:%A}\'s calls, transcripts, comments and Notes on the team\'s sales leads. Two minutes each at the huddle.</p>'
-                + ("".join(cards) or "<p>No calls to these leads yesterday.</p>")
+                + ("".join(cards) or f"<p>No calls to these leads on {self.yday:%A}.</p>")
                 + (f'<p class="muted">No calls to these leads on {self.yday:%A}: {e(", ".join(idle))}.</p>' if idle else "") + "</div>")
 
     def tracker(self) -> str:
