@@ -65,6 +65,28 @@ def missed_sheet(ws, M: dict) -> None:
     ws.freeze_panes = ws.cell(row=top + 1, column=4); ws.auto_filter.ref = f"A{top}:{L(len(H))}{max(r, top + 1)}"
 
 
+def counselling_sheet(ws, CO: dict) -> None:
+    """Calls that pitched the course or price before profiling, goal setting and pain points, with a column for the action taken."""
+    title(ws, 1, f"Calls pushed to sales without counselling: {CO['pushed']} of {CO['judged']} judged")
+    put(ws, 2, 1, "Rule: profiling, goal setting and pain points first; only then course details or the price. Judged from each call's transcript.", italic=True)
+    hdr(ws, 4, ["Caller", "Calls judged", "Pushed to sales", "Counselling incomplete", "Fully counselled"], [24, 14, 16, 10, 12])
+    r = 5
+    for row in CO["by_caller"]:
+        for c, v in enumerate(row, 1):
+            put(ws, r, c, v)
+        r += 1
+    r += 1
+    hdr(ws, r, ["Lead", "Caller", "Time (IST)", "Min", "Skipped", "Pitch started", "What happened", "Action taken (team leader)", "Type"],
+        [24, 18, 10, 6, 26, 28, 60, 34, 22])
+    for kind, xs in (("Pushed to sales", CO["cases"]), ("Counselling incomplete", CO.get("incomplete", []))):
+        for x in xs:
+            r += 1
+            for c, v in enumerate([x["name"], x["caller"], x["time"], x["min"], x["skipped"], x["first_pitch"], x["note"]], 1):
+                put(ws, r, c, v)
+            put(ws, r, 8, "", fill="FFF2CC")
+            put(ws, r, 9, kind)
+
+
 def write(R: dict, C: dict, out: str) -> str:
     LN = C.get("leader", "Team leader").split()[0]
     PL = C["review"]["day_label"]
@@ -203,6 +225,9 @@ def write(R: dict, C: dict, out: str) -> str:
     summ.cell(row=tr + 2, column=1, value="Enrolled counts rows with Outcome 'Paid – new enrollment' or Payment status 'Paid' (the lead saying they paid is enough). Leads already enrolled are never on the sheets. 'Already a student' is never counted. Expected enrollments are judgement-based estimates, not targets.").font = Font(name=F, italic=True, size=9)
     if C.get("missed_calls"):
         missed_sheet(wb.create_sheet("Missed calls", 3), C["missed_calls"])
+    CO = C.get("review", {}).get("counselling") or {}
+    if CO.get("judged"):
+        counselling_sheet(wb.create_sheet("Counselling check", 4 if C.get("missed_calls") else 3), CO)
     guide["A1"] = "How to use this workbook"; guide["A1"].font = Font(name=F, bold=True, size=14); guide.column_dimensions["A"].width = 130
     for k, ln in enumerate(C["how_to"], 3):
         x = guide.cell(row=k, column=1, value=ln); x.font = Font(name=F, size=10, bold=ln.endswith(":")); x.alignment = Alignment(wrap_text=True)

@@ -58,11 +58,36 @@ def html_doc(R: dict, C: dict) -> str:
              "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td><td><b>{e(c)}</b></td><td class='sub'>{e(d)}</td></tr>" for a, b, c, d in RV["scorecard"]) + "</table>")
     H.append("<h3>What the plan asked vs what happened</h3><table><tr><th style='width:30%'>The plan said</th><th style='width:8%'>Done?</th><th>What happened</th></tr>" +
              "".join(f"<tr><td>{e(a)}</td><td style='text-align:center;font-size:10px;color:{'#1F7A4D' if b=='Yes' else '#B8860B' if b=='Partly' else '#B03A2E'}'><b>{b}</b></td><td>{e(c)}</td></tr>" for a, b, c in RV["followed"]) + "</table>")
-    H.append(f"<h3>Team performance by caller ({e(RV['day_label'])})</h3><table><tr><th style='width:13%'>Caller</th><th>Dials</th><th>Ans.</th><th>Real conv.</th><th>Talk min</th><th>On sheet</th><th>Tier A tried</th><th>Full ask</th><th style='width:12%'>Paid</th><th style='width:28%'>In one line</th></tr>" +
+    H.append(f"<h3>Team performance by caller ({e(RV['day_label'])})</h3><table><tr><th style='width:13%'>Caller</th><th>Dials</th><th>Ans.</th><th>Real conv.</th><th>Talk min</th><th>On sheet</th><th>Tier A tried</th><th>Full ask</th><th>Fully counselled</th><th style='width:12%'>Paid</th><th style='width:25%'>In one line</th></tr>" +
              "".join("<tr>" + "".join(f"<td>{e(x)}</td>" for x in row) + "</tr>" for row in RV["callers"]) + "</table>")
     H.append(f"<h3>{LN}'s priority leads from {PL}: what happened</h3><table><tr><th style='width:26%'>Lead</th><th>What happened</th><th style='width:13%'>Result</th></tr>" +
              "".join(f"<tr><td><b>{e(a)}</b></td><td>{e(b)}</td><td>{e(c)}</td></tr>" for a, b, c in RV["prev_priority"]) + "</table>" if RV["prev_priority"] else "<p class='small'>No saved priority list for that day.</p>")
     H.append("<h3>Missed opportunities</h3>" + "".join(f"<div class='box bad'><b>{e(a)}.</b> {e(b)}</div>" for a, b in RV["missed"]))
+    CO = RV.get("counselling") or {}
+    if CO.get("judged"):  # owner's rule: profiling, goal setting and pain points before any course details or price
+        H.append(f"<h3>Calls pushed to sales without counselling ({CO['pushed']} of {CO['judged']})</h3>"
+                 "<p class='small'>Every call should do profiling, goal setting and find the pain point first; only then course details or the price. "
+                 "Judged from each call's transcript. Calls without a transcript, support calls and existing students are not judged.</p>")
+        if CO.get("note"):
+            H.append(f"<div class='box warn'>{CO['note']}</div>")
+        H.append("<table><tr><th style='width:30%'>Caller</th><th>Calls judged</th><th>Pushed to sales</th><th>Counselling incomplete</th><th>Fully counselled</th></tr>" +
+                 "".join("<tr>" + "".join(f"<td>{e(x)}</td>" for x in row) + "</tr>" for row in CO["by_caller"]) + "</table>")
+        if CO.get("cases"):
+            H.append("<table><tr><th style='width:18%'>Lead</th><th style='width:14%'>Caller</th><th style='width:7%'>Time</th><th style='width:5%'>Min</th>"
+                     "<th style='width:16%'>Skipped</th><th>What happened</th></tr>" +
+                     "".join(f"<tr><td><b>{e(x['name'])}</b></td><td>{e(x['caller'])}</td><td>{e(x['time'])}</td><td>{x['min']}</td>"
+                             f"<td>{e(x['skipped'])}</td><td>{e(cut(x['note'], 220))}"
+                             + (f"<div class='sub'>Pitch started: {e(cut(x['first_pitch'], 90))}</div>" if x.get("first_pitch") else "") + "</td></tr>"
+                             for x in CO["cases"]) + "</table>")
+        else:
+            H.append("<div class='box'>No call pushed to the course or price before counselling.</div>")
+        if CO.get("incomplete"):
+            H.append(f"<h3>Counselling incomplete, no early pitch ({len(CO['incomplete'])})</h3>"
+                     "<p class='small'>The course or price did not come first, but profiling, goal setting or the pain point was missed or only half done.</p>"
+                     "<table><tr><th style='width:18%'>Lead</th><th style='width:14%'>Caller</th><th style='width:7%'>Time</th><th style='width:5%'>Min</th>"
+                     "<th style='width:16%'>Missed or half done</th><th>What happened</th></tr>" +
+                     "".join(f"<tr><td><b>{e(x['name'])}</b></td><td>{e(x['caller'])}</td><td>{e(x['time'])}</td><td>{x['min']}</td>"
+                             f"<td>{e(x['skipped'])}</td><td>{e(cut(x['note'], 220))}</td></tr>" for x in CO["incomplete"]) + "</table>")
     H.append(f"<h3>Points for your conversation with {LN}</h3><ol>" + "".join(f"<li>{e(x)}</li>" for x in RV["talking"]) + "</ol>")
     if C.get("leadflow_html"):  # how fast new leads were called, attempts, disposition: previous day and month to date
         H.append(C["leadflow_html"])

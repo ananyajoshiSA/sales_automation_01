@@ -48,6 +48,9 @@ everything again (about 20 min), for example after a gap of several days or if a
    - `talking`: 5–7 points for the owner's conversation with the team leader
    - `changes`: today's dialling rules, each tied to a number from the previous day
    - optional: `missed_extra: [[title, text]]` and `priority_overrides: {lead_id: {role, check_by, group}}`
+   - optional: `counselling_note`: one or two lines above the "Calls pushed to sales without counselling" table (from
+     `facts.json` `counselling`: each real conversation judged on profiling, goal setting and pain points before any course
+     details or price; the owner's counselling-first rule, judged by the readers per docs/daily_plan_brief.md)
 
    Follow GOAL.md and CLAUDE.md: never invent numbers and label estimates. Course Enrolled, or a lead saying on a call that they paid, is an enrollment.
 3. **Build, check and send:**

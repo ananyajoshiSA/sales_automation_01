@@ -104,13 +104,20 @@ def priority(rows: dict, today: str, overrides: dict | None = None) -> list[dict
     return sorted(out, key=lambda f: (f["group"], -f["chance"]))
 
 
-def _numbers_line(n: str, v: dict, q: dict, paid: list[str], label: str) -> str:
+def _counselled(cb: dict, n: str) -> str:
+    """'7 of 9': conversations fully counselled (profiling, goal and pain point all done before any course or price talk), of those judged."""
+    x = cb.get(n) or {}
+    return f"{x['judged'] - x['pushed'] - x.get('incomplete', 0)} of {x['judged']}" if x.get("judged") else "—"
+
+
+def _numbers_line(n: str, v: dict, q: dict, paid: list[str], label: str, cb: dict | None = None) -> str:
     if not v["dials"]:
         return f"{label}: no calls logged."
     qq = q.get(n, {})
     return (f"{label}: {v['dials']} dials · {v['answer_pct']}% answered · {v['talk_min']} min talk · {v['real']} real conversations (2 min+) · "
             f"{v['first']}–{v['last']} · {v['on_sheet_pct']}% of dials on the sheet · Tier A tried {v['a_tried']}/{v['a_total']} · "
             f"{v['missed_unreturned']} missed calls not returned · full ask in {qq.get('full_ask_made', 0)} of {qq.get('conv', 0)} conversations"
+            + (f" · fully counselled in {_counselled(cb, n)}" if cb and (cb.get(n) or {}).get("judged") else "")
             + (f" · paid: {', '.join(paid)}" if paid else ""))
 
 
@@ -126,6 +133,8 @@ def build(rows: dict, facts: dict, narrative: dict | None, team: str = TEAM, lea
     pd = datetime.strptime(prev, "%Y-%m-%d")
     pl = pd.strftime("%A")
     st, q, T = facts["stats"], facts["quality"], facts["stats"]["team"]
+    CS = facts.get("counselling") or {"by_caller": {}, "cases": []}
+    cb = CS["by_caller"]
     callers = sorted(st["callers"], key=lambda n: (-st["callers"][n]["dials"], n))
     # the previous day's enrollments only, less the ones the review found to be record fixes (N["not_enrollments"])
     confirmed = [e for e in facts["enrollments"] if e["lead_id"] not in set(N.get("not_enrollments", []))]
@@ -137,7 +146,7 @@ def build(rows: dict, facts: dict, narrative: dict | None, team: str = TEAM, lea
     for n in callers:
         v = st["callers"][n]
         f = fb_n.get(n, {})
-        feedback.append({"caller": n, "numbers": _numbers_line(n, v, q, paid_by.get(n, []), pd.strftime("%a")),
+        feedback.append({"caller": n, "numbers": _numbers_line(n, v, q, paid_by.get(n, []), pd.strftime("%a"), cb),
                          "good": f.get("good", "—"), "fix": f.get("fix", "—"), "one_line": f.get("one_line", ""),
                          "rules": f.get("rules") or ["Return missed calls within 15 minutes.", "Tier A in the 10:30 block; redial within 15 minutes.",
                                                      "Every A/B call ends with the link sent while the lead is on the line."]})
@@ -147,6 +156,9 @@ def build(rows: dict, facts: dict, narrative: dict | None, team: str = TEAM, lea
     conv = sum(x.get("conv", 0) for x in qc)
     ask = sum(x.get("full_ask_made", 0) for x in qc)
     link = sum(x.get("link_sent_on_call", 0) for x in qc)
+    judged = sum(v["judged"] for v in cb.values())
+    pushed = sum(v["pushed"] for v in cb.values())
+    incomplete = sum(v.get("incomplete", 0) for v in cb.values())
     sb = facts.get("stats_before") or {}
     TB = sb.get("team", {}) if sb else {}
     M = facts["missed"]
@@ -177,13 +189,16 @@ def build(rows: dict, facts: dict, narrative: dict | None, team: str = TEAM, lea
         ["Talk time (team)", f"{TB['talk_min']:,} min" if TB else "—", f"{T['talk_min']:,} min", ""],
         ["Real conversations (2 min+)", str(TB["real"]) if TB else "—", str(T["real"]), ""],
         ["Full ask made (price + link + date)", "—", f"{ask} of {conv}", ""],
+        ["Fully counselled (profiling, goal, pain point before course or price)", "—", f"{judged - pushed - incomplete} of {judged}" if judged else "—",
+         f"{pushed} pushed to the course or price first; {incomplete} more with a step missed or half done. See 'Calls pushed to sales without counselling'"
+         if judged else ""],
         ["Inbound calls missed", f"{TB['inbound_missed']} of {TB['inbound']}" if TB else "—", f"{T['inbound_missed']} of {T['inbound']}", ""],
         ["Tier A dialled", "—", f"{T['a_tried']} of {T['a_total']}", f"{T['a_total'] - T['a_tried']} never dialled" if T["a_total"] else ""],
     ]
     caller_rows = [[n, str(st["callers"][n]["dials"]), f"{st['callers'][n]['answer_pct']}%" if st["callers"][n]["dials"] else "—",
                     str(st["callers"][n]["real"]), str(st["callers"][n]["talk_min"]), f"{st['callers'][n]['on_sheet_pct']}%" if st["callers"][n]["dials"] else "—",
                     f"{st['callers'][n]['a_tried']}/{st['callers'][n]['a_total']}", f"{q.get(n, {}).get('full_ask_made', 0)} of {q.get(n, {}).get('conv', 0)}",
-                    ", ".join(paid_by.get(n, [])) or "—", fb_n.get(n, {}).get("one_line", "")] for n in callers]
+                    _counselled(cb, n), ", ".join(paid_by.get(n, [])) or "—", fb_n.get(n, {}).get("one_line", "")] for n in callers]
     missed_list = []
     if M["not_dialled"]:
         missed_list.append(("Hot leads never dialled", f"{len(M['not_dialled'])} of {T['a_total']} P/A leads: " + "; ".join(f"{a} ({b})" for a, b in M["not_dialled"][:15]) + "."))
@@ -279,7 +294,13 @@ def build(rows: dict, facts: dict, narrative: dict | None, team: str = TEAM, lea
                    "before_label": datetime.strptime(facts["before"], "%Y-%m-%d").strftime("%a %-d %b") if facts.get("before") else "Before",
                    "day_label": pd.strftime("%a %-d %b"), "scorecard": scorecard, "followed": followed, "callers": caller_rows,
                    "prev_priority": [[f"{x['name']} ({x['owner'].split()[0] if x['owner'] else '?'})", _cut(x["what"], 200), x["result"]] for x in facts["priority_outcomes"]],
-                   "missed": missed_list, "talking": N.get("talking") or [f"Attendance: {', '.join(T['absent']) or 'everyone'} — who covers their A leads?",
+                   "missed": missed_list,
+                   "counselling": {"judged": judged, "pushed": pushed, "cases": CS["cases"], "incomplete": CS.get("incomplete", []),
+                                   "by_caller": [[n, str(v["judged"]), str(v["pushed"]), str(v.get("incomplete", 0)),
+                                                  f"{round(100 * (v['judged'] - v['pushed'] - v.get('incomplete', 0)) / v['judged'])}%"]
+                                                 for n, v in sorted(cb.items(), key=lambda kv: (-kv[1]["pushed"] - kv[1].get("incomplete", 0), kv[0])) if v["judged"]],
+                                   "note": N.get("counselling_note", "")},
+                   "talking": N.get("talking") or [f"Attendance: {', '.join(T['absent']) or 'everyone'} — who covers their A leads?",
                                                                            f"The ask: {ask} of {conv} conversations had price + link + date. Make 'link sent on the call' a checked rule.",
                                                                            "Stage discipline: every lead who paid moved to Course Enrolled the same day.",
                                                                            "Callbacks: every promised time on a phone alarm; checked at 19:00."]},

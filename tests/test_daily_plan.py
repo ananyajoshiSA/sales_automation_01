@@ -140,6 +140,36 @@ def test_workbook_counts_paid_without_asking_for_proof(tmp_path):
     assert formulas and all('"Enrolled"' in f and "proof" not in f and '"Already a student"' in f for f in formulas)
 
 
+def test_counselling_check_lists_calls_that_pitched_before_profiling_goal_and_pain(tmp_path):
+    from analytics.daily_plan import review
+    reads = {
+        "L1": {"name": "Lead1", "owner": "Asha K", "fri_conversations": [
+            {"time": "Sun 20 Dec 11:05", "caller": "Asha K", "secs": 600, "profiling": "missed", "goal": "missed", "pain_point": "partial",
+             "pitched_before_counselling": True, "first_pitch": "minute 1", "counselling_note": "Opened with 'we have a bundle offer'"},
+            {"time": "15:00", "caller": "Asha K", "secs": 400, "profiling": "earlier", "goal": "done", "pain_point": "done",
+             "pitched_before_counselling": False}]},
+        "L2": {"name": "Lead2", "owner": "Ravi S", "fri_conversations": [
+            {"time": "14:06", "caller": "Ravi S", "secs": 138, "profiling": "missed", "goal": "missed", "pain_point": "unknown",
+             "pitched_before_counselling": False, "counselling_note": "No question about her background"}]},
+        "L3": {"name": "Lead3", "owner": "Ravi S", "fri_conversations": [
+            {"time": "12:00", "caller": "Ravi S", "secs": 300, "pitched_before_counselling": None},  # no transcript: not judged
+            {"time": "12:30", "caller": "Bot", "secs": 300, "pitched_before_counselling": True}]}}  # not a team caller
+    got = review.counselling(reads, {"Asha K", "Ravi S"})
+    assert got["by_caller"] == {"Asha K": {"judged": 2, "pushed": 1, "incomplete": 0}, "Ravi S": {"judged": 1, "pushed": 0, "incomplete": 1}}
+    assert [(c["name"], c["skipped"]) for c in got["incomplete"]] == [("Lead2", "profiling, goal setting")]
+    assert [(c["name"], c["skipped"], c["min"], c["time"]) for c in got["cases"]] == [("Lead1", "profiling, goal setting, pain points", 10, "11:05")]
+
+    R = {"by_owner": {"Asha K": [{"lead_id": "L1", "name": "Lead1", "tier": "A", "chance": 30, "phone": "9000000001"}]}}
+    CO = {"judged": 3, "pushed": 1, "cases": got["cases"], "incomplete": got["incomplete"], "by_caller": [["Asha K", "2", "1", "0", "50%"]], "note": ""}
+    C = {"leader": "Tara L", "review": {"day_label": "Fri 9 Oct", "counselling": CO}, "slots": content.SLOTS, "shivangi_title": "t",
+         "shivangi_intro": "i", "priority": [], "priority_groups": content.GROUPS, "checks": [], "feedback": [], "changes": [],
+         "caller_note": "n", "owner_order": ["Asha K"], "targets": {}, "how_to": [], "day_label": "Sat"}
+    from openpyxl import load_workbook
+    ws = load_workbook(workbook.write(R, C, str(tmp_path / "p.xlsx")))["Counselling check"]
+    vals = [c.value for row in ws.iter_rows() for c in row if c.value]
+    assert "Lead1" in vals and "Lead2" in vals and "Action taken (team leader)" in vals and "Counselling incomplete" in vals
+
+
 def test_status_lists_untouched_tried_and_unreturned():
     plan = {"L1": {"owner": "Asha K", "tier": "A", "group": 1, "check_by": "11:30"},
             "L3": {"owner": "Asha K", "tier": "A", "group": 1, "check_by": "11:30"},

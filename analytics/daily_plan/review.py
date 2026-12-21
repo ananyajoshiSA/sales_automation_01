@@ -34,6 +34,49 @@ def quality(reads: dict) -> dict:
     return {k: dict(v) for k, v in agg.items()}
 
 
+STEPS = (("profiling", "profiling"), ("goal", "goal setting"), ("pain_point", "pain points"))
+
+
+def _clock(t) -> str:
+    m = re.search(r"\d{1,2}:\d{2}", str(t or ""))
+    return m.group(0).zfill(5) if m else str(t or "")
+
+
+def counselling(reads: dict, callers: set[str] | None = None) -> dict:
+    """Calls that pitched the course or price before profiling, goal setting and pain points (the owner's counselling-first rule),
+    and calls with no early pitch where a step was missed or only half done (counselling incomplete).
+
+    Only conversations a reader judged count (``pitched_before_counselling`` true or false); null means not applicable or no transcript."""
+    by = defaultdict(Counter)
+    cases, incomplete = [], []
+    for lid, r in reads.items():
+        for c in r.get("fri_conversations") or []:
+            p = c.get("pitched_before_counselling")
+            if p is None:
+                continue
+            who = (c.get("caller") or r.get("owner") or "?").strip()
+            if callers is not None and who not in callers:
+                continue
+            by[who]["judged"] += 1
+            skipped = [label for k, label in STEPS if c.get(k) not in ("done", "earlier")]
+            if not p:  # no early pitch, but a step was missed or only half done: counselling incomplete
+                gaps = [label for k, label in STEPS if c.get(k) in ("missed", "partial")]
+                if gaps:
+                    by[who]["incomplete"] += 1
+                    incomplete.append({"lead_id": lid, "name": r.get("name") or "Unnamed lead", "caller": who, "time": _clock(c.get("time")),
+                                       "min": _secs(c) // 60, "skipped": ", ".join(gaps), "first_pitch": c.get("first_pitch") or "",
+                                       "note": (c.get("counselling_note") or "")[:220]})
+                continue
+            by[who]["pushed"] += 1
+            cases.append({"lead_id": lid, "name": r.get("name") or "Unnamed lead", "caller": who, "time": _clock(c.get("time")),
+                          "min": _secs(c) // 60, "skipped": ", ".join(skipped) or "order (pitch came first)",
+                          "first_pitch": c.get("first_pitch") or "", "note": (c.get("counselling_note") or _issues(c))[:220]})
+    cases.sort(key=lambda x: (x["caller"], x["time"]))
+    incomplete.sort(key=lambda x: (x["caller"], x["time"]))
+    return {"by_caller": {k: {"judged": v["judged"], "pushed": v["pushed"], "incomplete": v["incomplete"]} for k, v in sorted(by.items())},
+            "cases": cases, "incomplete": incomplete}
+
+
 def enrollments(snap: Snap, day: str, enrolled: list[dict], reads: dict) -> list[dict]:
     """Team leads first moved to Course Enrolled on ``day``, with who moved them and what the calls show."""
     out = []
@@ -156,4 +199,5 @@ def facts(snap: Snap, day: str, before: str | None, prev_plan: dict, reads: dict
             "enrollments": enr, "bootcamp": bootcamp_registrations(snap, day, enrolled, reads),
             "paid_unstaged": paid_unstaged(snap, day, reads),
             "priority_outcomes": priority_outcomes(snap, day, prev_plan, reads, {e["lead_id"] for e in enr}),
-            "missed": missed(snap, day, stats, prev_plan, reads), "has_plan": bool(prev_plan)}
+            "missed": missed(snap, day, stats, prev_plan, reads), "has_plan": bool(prev_plan),
+            "counselling": counselling(reads, set(snap.callers))}

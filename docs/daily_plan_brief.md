@@ -31,6 +31,19 @@ For caller feedback, per real conversation (answered >= 120 s) yesterday also re
 date asked, true/false), link_sent_on_call (true/false), who_decides_asked (true/false), and concrete issues/good moments
 (e.g. overclaim, wrong facts, defensive tone, no next step, pitched an existing student, NI after a short call). Quote briefly.
 
+Counselling before selling (owner's rule): every call does proper counselling first, and only then mentions course details or the
+price. Counselling means three steps, in this order or close to it:
+- profiling: the lead's background asked and listened to (education, current work and role, experience, situation);
+- goal: what the lead wants to reach (role, practice, income, switch, by when), said back to them;
+- pain_point: what is stopping them today (the problem the course has to solve), found from their own words.
+Judge each real conversation from the transcript, never by keywords. For each of the three steps write "done", "partial", "missed",
+"earlier" (done on an earlier call in the dossier and still true; a short re-check is enough) or "unknown" (no transcript or it is cut
+before that point). pitched_before_counselling = true when the caller described the course, offer or bundle, or quoted a price,
+before profiling, goal and pain point were done or earlier — including a call that opened with the course or offer, or one that
+answered the lead's fee question and then kept pitching without going back to their goal. A brief answer to a fee question followed
+by profiling is fine. Not applicable (null) for support calls, existing students, wrong numbers, or no transcript. counselling_note:
+<= 200 chars on what was skipped and when the pitch started, with a short quote.
+
 Output: write ONE JSON object per lead, one per line (JSONL) to the output file you are given, with keys:
 lead_id, name, owner, phone, course, friday_summary (1–2 plain sentences: what happened on yesterday's calls, with IST times),
 status (one of: paid_new, bootcamp, already_student, active, dnc, support, 21day, irrelevant, not_interested, unreachable),
@@ -38,6 +51,7 @@ payment_evidence (text or ""), paid_on (YYYY-MM-DD of the first payment, "" if n
 opening_line (what the caller says first, in quotes, natural Indian-English), exact_ask (the precise ask for today), objection
 (the one to prepare for, with a 1-line answer), who_decides, how_pay, real_blocker, best_time (IST), callback_requested
 ("" if none), whatsapp_only (true/false), next_step (one line), zip_disagrees (text or ""), fri_conversations (yesterday's conversations; the key name is fixed): list of
-{time, caller, secs, full_ask_made, link_sent_on_call, who_decides_asked, issues, good}.
+{time, caller, secs, full_ask_made, link_sent_on_call, who_decides_asked, profiling, goal, pain_point,
+pitched_before_counselling, counselling_note, issues, good}.
 Keep each text field short (<= 300 chars). Plain language for callers and team leaders, not engineers.
 When done, reply with only: the count of leads written, and the names of any paid_new / bootcamp / already_student leads with one-line evidence.
