@@ -42,6 +42,11 @@ def _clock(t) -> str:
     return m.group(0).zfill(5) if m else str(t or "")
 
 
+def _phone(x) -> str:
+    d = re.sub(r"\D", "", str(x or ""))[-10:]
+    return f"+91-{d}" if len(d) == 10 else str(x or "")
+
+
 def counselling(reads: dict, callers: set[str] | None = None) -> dict:
     """Calls that pitched the course or price before profiling, goal setting and pain points (the owner's counselling-first rule),
     and calls with no early pitch where a step was missed or only half done (counselling incomplete).
@@ -63,12 +68,12 @@ def counselling(reads: dict, callers: set[str] | None = None) -> dict:
                 gaps = [label for k, label in STEPS if c.get(k) in ("missed", "partial")]
                 if gaps:
                     by[who]["incomplete"] += 1
-                    incomplete.append({"lead_id": lid, "name": r.get("name") or "Unnamed lead", "caller": who, "time": _clock(c.get("time")),
+                    incomplete.append({"lead_id": lid, "name": r.get("name") or "Unnamed lead", "phone": _phone(r.get("phone")), "caller": who, "time": _clock(c.get("time")),
                                        "min": _secs(c) // 60, "skipped": ", ".join(gaps), "first_pitch": c.get("first_pitch") or "",
                                        "note": (c.get("counselling_note") or "")[:220]})
                 continue
             by[who]["pushed"] += 1
-            cases.append({"lead_id": lid, "name": r.get("name") or "Unnamed lead", "caller": who, "time": _clock(c.get("time")),
+            cases.append({"lead_id": lid, "name": r.get("name") or "Unnamed lead", "phone": _phone(r.get("phone")), "caller": who, "time": _clock(c.get("time")),
                           "min": _secs(c) // 60, "skipped": ", ".join(skipped) or "order (pitch came first)",
                           "first_pitch": c.get("first_pitch") or "", "note": (c.get("counselling_note") or _issues(c))[:220]})
     cases.sort(key=lambda x: (x["caller"], x["time"]))

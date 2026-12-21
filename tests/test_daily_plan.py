@@ -143,7 +143,7 @@ def test_workbook_counts_paid_without_asking_for_proof(tmp_path):
 def test_counselling_check_lists_calls_that_pitched_before_profiling_goal_and_pain(tmp_path):
     from analytics.daily_plan import review
     reads = {
-        "L1": {"name": "Lead1", "owner": "Asha K", "fri_conversations": [
+        "L1": {"name": "Lead1", "owner": "Asha K", "phone": "9000000001", "fri_conversations": [
             {"time": "Sun 20 Dec 11:05", "caller": "Asha K", "secs": 600, "profiling": "missed", "goal": "missed", "pain_point": "partial",
              "pitched_before_counselling": True, "first_pitch": "minute 1", "counselling_note": "Opened with 'we have a bundle offer'"},
             {"time": "15:00", "caller": "Asha K", "secs": 400, "profiling": "earlier", "goal": "done", "pain_point": "done",
@@ -168,6 +168,7 @@ def test_counselling_check_lists_calls_that_pitched_before_profiling_goal_and_pa
     ws = load_workbook(workbook.write(R, C, str(tmp_path / "p.xlsx")))["Counselling check"]
     vals = [c.value for row in ws.iter_rows() for c in row if c.value]
     assert "Lead1" in vals and "Lead2" in vals and "Action taken (team leader)" in vals and "Counselling incomplete" in vals
+    assert got["cases"][0]["phone"] == "+91-9000000001" and "+91-9000000001" in vals and "Phone" in vals
 
 
 def test_status_lists_untouched_tried_and_unreturned():

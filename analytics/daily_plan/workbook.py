@@ -76,15 +76,15 @@ def counselling_sheet(ws, CO: dict) -> None:
             put(ws, r, c, v)
         r += 1
     r += 1
-    hdr(ws, r, ["Lead", "Caller", "Time (IST)", "Min", "Skipped", "Pitch started", "What happened", "Action taken (team leader)", "Type"],
-        [24, 18, 10, 6, 26, 28, 60, 34, 22])
+    hdr(ws, r, ["Lead", "Phone", "Caller", "Time (IST)", "Min", "Skipped", "Pitch started", "What happened", "Action taken (team leader)", "Type"],
+        [24, 16, 18, 10, 6, 26, 28, 60, 34, 22])
     for kind, xs in (("Pushed to sales", CO["cases"]), ("Counselling incomplete", CO.get("incomplete", []))):
         for x in xs:
             r += 1
-            for c, v in enumerate([x["name"], x["caller"], x["time"], x["min"], x["skipped"], x["first_pitch"], x["note"]], 1):
+            for c, v in enumerate([x["name"], x.get("phone", ""), x["caller"], x["time"], x["min"], x["skipped"], x["first_pitch"], x["note"]], 1):
                 put(ws, r, c, v)
-            put(ws, r, 8, "", fill="FFF2CC")
-            put(ws, r, 9, kind)
+            put(ws, r, 9, "", fill="FFF2CC")
+            put(ws, r, 10, kind)
 
 
 def write(R: dict, C: dict, out: str) -> str:
