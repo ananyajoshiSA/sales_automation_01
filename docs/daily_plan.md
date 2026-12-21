@@ -37,7 +37,16 @@ everything again (about 20 min), for example after a gap of several days or if a
 1. **Read every lead.** Launch one subagent per batch, in parallel. Give each the brief `docs/daily_plan_brief.md`,
    the previous working day's date, its batch file and its output file `data/daily/$D/reads/out_<k>.jsonl`. Claude reads
    every dossier itself: no model API, no keyword rules. Check that each output's line count matches its batch.
-2. **Write the narrative** in `data/daily/$D/narrative.json`, after reading `data/daily/$D/facts.json`. To get that file
+2. **Counselling check** (section 2 of the PDF, three `Counselling - ...` sheets in the workbook). Run
+   `.venv/bin/python -m analytics.daily_plan counsel-prepare $D`; it lists every answered call of 60 s or more by a team
+   caller since the previous working day, once per call, and writes `data/daily/$D/counsel/batch_NN.txt` (read these
+   after step 1: it uses the same dossiers). Launch one subagent per batch with `docs/counselling_brief.md` (profiling,
+   goal setting, pain points, and only then course or price; the output is `out_NN.jsonl`). Check each output's line
+   count against its batch. `build` adds the section when `counsel/out_*.jsonl` exist and leaves it out when they do not.
+   The section shows skipped and partial calls with the lead's mobile number and recording link. About 70% of long calls
+   come back from the transcript service with no text; the section counts them as not judged and lists the longest for
+   a team leader to listen to.
+3. **Write the narrative** in `data/daily/$D/narrative.json`, after reading `data/daily/$D/facts.json`. To get that file
    first, run `build` once without the narrative; it writes `facts.json` and `content.json`. Keys:
    - `headline` (one paragraph; `<b>` allowed): the previous day's result in plain words, with the numbers
    - `enrollment_summary`: who enrolled (Course Enrolled, or said on a call that they paid), with what each paid
@@ -50,7 +59,7 @@ everything again (about 20 min), for example after a gap of several days or if a
    - optional: `missed_extra: [[title, text]]` and `priority_overrides: {lead_id: {role, check_by, group}}`
 
    Follow GOAL.md and CLAUDE.md: never invent numbers and label estimates. Course Enrolled, or a lead saying on a call that they paid, is an enrollment.
-3. **Build, check and send:**
+4. **Build, check and send:**
    ```bash
    .venv/bin/python -m analytics.daily_plan build $D --publish-state --mail
    ```

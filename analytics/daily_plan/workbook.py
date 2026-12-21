@@ -31,7 +31,7 @@ def title(ws, r, text, size=12):
 
 
 
-def write(R: dict, C: dict, out: str) -> str:
+def write(R: dict, C: dict, out: str, extra=None) -> str:
     LN = C.get("leader", "Team leader").split()[0]
     PL = C["review"]["day_label"]
     SLOT = C["slots"]
@@ -170,5 +170,7 @@ def write(R: dict, C: dict, out: str) -> str:
     guide["A1"] = "How to use this workbook"; guide["A1"].font = Font(name=F, bold=True, size=14); guide.column_dimensions["A"].width = 130
     for k, ln in enumerate(C["how_to"], 3):
         x = guide.cell(row=k, column=1, value=ln); x.font = Font(name=F, size=10, bold=ln.endswith(":")); x.alignment = Alignment(wrap_text=True)
+    if extra:
+        extra(wb)  # more sheets, e.g. the counselling check
     wb.save(out)
     return out

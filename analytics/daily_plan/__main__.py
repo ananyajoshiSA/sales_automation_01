@@ -3,7 +3,9 @@
     python -m analytics.daily_plan fetch   2026-10-12 [--full]   # snapshot (4 days back) + enrolled leads, reusing the last pull
     python -m analytics.daily_plan prepare 2026-10-12            # transcripts, dossiers, reading batches
     #   ... Claude reads every batch -> data/daily/<date>/reads/out_*.jsonl, writes narrative.json ...
-    python -m analytics.daily_plan build   2026-10-12 [--mail]   # rows, review, workbook, PDF, state
+    python -m analytics.daily_plan counsel-prepare 2026-10-12    # counselling check: batches of the last days' calls (brief: docs/counselling_brief.md)
+    #   ... Claude reads every counselling batch -> data/daily/<date>/counsel/out_*.jsonl ...
+    python -m analytics.daily_plan build   2026-10-12 [--mail]   # rows, review, workbook, PDF, state (with the counselling section when it was read)
     python -m analytics.daily_plan status  2026-10-12 [--mail]   # 14:00 / 17:00 status check (fetches today)
     python -m analytics.daily_plan revival-prepare 2026-10-13 --start 2026-07-01 --end 2026-09-20   # older leads to revive
     python -m analytics.daily_plan revival-build 2026-10-13 [--publish-state]
@@ -22,7 +24,7 @@ import os
 import sys
 from datetime import datetime
 
-from analytics.daily_plan import content, dossiers, leadflow, mailer, pdf, pipeline, recalc, review, rows, state, status, transcripts, workbook
+from analytics.daily_plan import content, counselling, dossiers, leadflow, mailer, pdf, pipeline, recalc, review, rows, state, status, transcripts, workbook
 from analytics.daily_plan.common import LEADER, TEAM, Snap, load_snapshots, previous_working_day, short_name
 from integrations.timeutil import now_ist
 
@@ -30,7 +32,7 @@ from integrations.timeutil import now_ist
 def paths(date: str) -> dict:
     d = f"data/daily/{date}"
     return {"dir": d, "snap": f"{d}/snap.json", "enrolled": f"{d}/enrolled.json", "tx": f"{d}/tx", "dossiers": f"{d}/dossiers",
-            "reads": f"{d}/reads", "rows": f"{d}/rows.json", "facts": f"{d}/facts.json", "narrative": f"{d}/narrative.json",
+            "reads": f"{d}/reads", "counsel": f"{d}/counsel", "rows": f"{d}/rows.json", "facts": f"{d}/facts.json", "narrative": f"{d}/narrative.json",
             "content": f"{d}/content.json", "prepare": f"{d}/prepare.json", "out": f"exports/daily/{date}"}
 
 
@@ -119,6 +121,16 @@ def cmd_prepare(a):
     print(json.dumps(info, indent=1))
 
 
+def cmd_counsel_prepare(a):
+    """Counselling check: the answered calls of 60 s or more since the previous working day, in batches for the readers."""
+    p = paths(a.date)
+    snap = _snap(p, a.leader)
+    info = json.load(open(p["prepare"])) if os.path.exists(p["prepare"]) else {}
+    since = info.get("previous_day") or previous_working_day(snap, a.date)
+    out = counselling.prepare(snap, since, p["dossiers"], p["counsel"], a.batches)
+    print(json.dumps({k: v for k, v in out.items() if k != "batches"} | {"batches": len(out["batches"])}, indent=1))
+
+
 def cmd_build(a):
     p = paths(a.date)
     snap = _snap(p, a.leader)
@@ -137,11 +149,18 @@ def cmd_build(a):
         C["data_note"] = (f"Data: LeadSquared pulled {R['built_at']} IST. Salesa transcripts: {info.get('transcript_numbers')} numbers searched "
                           f"(≤10 numbers per request, ≤9 requests per run); {info.get('with_transcript')} had a transcript, {info.get('without_transcript')} did not. "
                           "Zipteams notes cross-checked, never used alone. An enrollment is a lead in Course Enrolled or one who said on a call that they paid. Chances are estimates.")
+    crows, cinfo = counselling.load(p["counsel"]), {}
+    if crows:
+        cinfo = json.load(open(os.path.join(p["counsel"], "info.json"))) if os.path.exists(os.path.join(p["counsel"], "info.json")) else {}
+        counselling.attach_recordings(crows, snap)
+        since = datetime.strptime(cinfo.get("since") or prev, "%Y-%m-%d")
+        C["counselling"] = counselling.section(crows, cinfo, f"{since:%A %-d %b}")
+        C["contents"].insert(1, C["counselling"]["contents"])
     for k, v in (("rows", R), ("facts", F), ("content", C)):
         json.dump(v, open(p[k], "w"), indent=1, default=str)
     os.makedirs(p["out"], exist_ok=True)
     stem = os.path.join(p["out"], f"{short_name(a.team)}_call_plan_{datetime.strptime(a.date, '%Y-%m-%d'):%a_%-d_%b}")
-    workbook.write(R, C, stem + ".xlsx")
+    workbook.write(R, C, stem + ".xlsx", extra=(lambda wb: counselling.add_sheets(wb, crows)) if crows else None)
     n, errors = recalc.check(stem + ".xlsx")
     if errors:
         sys.exit(f"workbook has {errors} formula errors out of {n}; not sending")
@@ -323,6 +342,7 @@ def main(argv=None):
     f.add_argument("--full", action="store_true", help="ignore earlier pulls and read everything again")
     pr = sub.add_parser("prepare"); pr.add_argument("date"); pr.add_argument("--pause", type=int, default=60)
     pr.add_argument("--batches", type=int, default=8); pr.add_argument("--no-transcripts", action="store_true")
+    cp = sub.add_parser("counsel-prepare"); cp.add_argument("date"); cp.add_argument("--batches", type=int, default=12)
     b = sub.add_parser("build"); b.add_argument("date"); b.add_argument("--mail", action="store_true"); b.add_argument("--publish-state", action="store_true")
     s = sub.add_parser("status"); s.add_argument("date"); s.add_argument("--mail", action="store_true"); s.add_argument("--no-fetch", action="store_true")
     s.add_argument("--snapshot"); s.add_argument("--enrolled"); s.add_argument("--full", action="store_true")
@@ -337,7 +357,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.team != TEAM and a.state_dir == "plan_state":  # another team's plan must not overwrite Elite's state
         a.state_dir = os.path.join("plan_state", short_name(a.team))
-    {"revival-prepare": cmd_revival_prepare, "revival-build": cmd_revival_build, "share": cmd_share, "fetch": cmd_fetch, "fetch-month": cmd_fetch_month, "prepare": cmd_prepare, "build": cmd_build, "status": cmd_status,
+    {"revival-prepare": cmd_revival_prepare, "revival-build": cmd_revival_build, "share": cmd_share, "fetch": cmd_fetch, "fetch-month": cmd_fetch_month, "prepare": cmd_prepare, "counsel-prepare": cmd_counsel_prepare, "build": cmd_build, "status": cmd_status,
      "pipeline-prepare": cmd_pipeline_prepare, "pipeline-build": cmd_pipeline_build}[a.cmd](a)
 
 

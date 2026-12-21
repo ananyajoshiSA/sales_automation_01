@@ -44,6 +44,7 @@ ol li, ul li { margin-bottom:3px; } .small { font-size:9px; color:#555; }
 def html_doc(R: dict, C: dict) -> str:
     LN = C.get("leader", "Team leader").split()[0]
     PL = C["review"]["day_label"].split()[0]
+    sec = iter(range(2, 40))  # section numbers after the review; the counselling section is there only on days it was read
     H = [f"<!doctype html><html><head><meta charset='utf-8'><title>{e(C['pdf_title'])}</title><style>{css}</style></head><body>"]
     H.append(f"<div class='cover'><div class='k'>{e(C['cover_kicker'])}</div><h1>{e(C['cover_h1'])}</h1><p>{e(C['cover_sub'])}</p></div>")
     H.append("<div class='tiles'>" + "".join(f"<div class='tile'><b>{e(v)}</b><span>{e(k)}</span></div>" for v, k in C["tiles"]) + "</div>")
@@ -66,8 +67,10 @@ def html_doc(R: dict, C: dict) -> str:
     H.append(f"<h3>Points for your conversation with {LN}</h3><ol>" + "".join(f"<li>{e(x)}</li>" for x in RV["talking"]) + "</ol>")
     if C.get("leadflow_html"):  # how fast new leads were called, attempts, disposition: previous day and month to date
         H.append(C["leadflow_html"])
+    if C.get("counselling"):  # profiling, goal setting and pain points before the pitch: calls that skipped them, with mobile numbers
+        H.append(f"<h2>{next(sec)}. {e(C['counselling']['title'])}</h2>{C['counselling']['body']}")
     # 2 priority
-    H.append(f"<h2>2. {LN}: your priority leads</h2><p>{C['priority_intro']}</p><table><tr><th style='width:3%'>#</th><th style='width:21%'>Lead</th><th style='width:28%'>Why this lead</th><th style='width:24%'>What the caller must do</th><th style='width:24%'>Your role · check by</th></tr>")
+    H.append(f"<h2>{next(sec)}. {LN}: your priority leads</h2><p>{C['priority_intro']}</p><table><tr><th style='width:3%'>#</th><th style='width:21%'>Lead</th><th style='width:28%'>Why this lead</th><th style='width:24%'>What the caller must do</th><th style='width:24%'>Your role · check by</th></tr>")
     cur = None
     for i, p in enumerate(C["priority"], 1):
         if p.get("group") != cur:
@@ -77,31 +80,31 @@ def html_doc(R: dict, C: dict) -> str:
                  f"<td>{e(cut(p['why'],330))}</td><td>{e(cut(p['ask'],280))}</td><td><span class='role'>{e(p['role'])}</span><div class='sub'>Check by {e(p['check_by'])}</div></td></tr>")
     H.append("</table>")
     # 2 checks
-    H.append(f"<h2>3. {LN}: what you check, and when</h2><table><tr><th style='width:12%'>Time</th><th>Check</th><th>If it fails</th></tr>" +
+    H.append(f"<h2>{next(sec)}. {LN}: what you check, and when</h2><table><tr><th style='width:12%'>Time</th><th>Check</th><th>If it fails</th></tr>" +
              "".join(f"<tr><td><b>{e(a)}</b></td><td>{e(b)}</td><td>{e(c)}</td></tr>" for a, b, c in C["checks"]) + "</table>")
     H.append(f"<div class='box'>{e(C['huddle'])}</div>")
     # 3 feedback
-    H.append(f"<h2>4. {LN}: feedback to give each caller</h2><p>From {PL}'s calls and transcripts. Give it at the next huddle, one caller at a time, two minutes each.</p>")
+    H.append(f"<h2>{next(sec)}. {LN}: feedback to give each caller</h2><p>From {PL}'s calls and transcripts. Give it at the next huddle, one caller at a time, two minutes each.</p>")
     for fb in C["feedback"]:
         H.append(f"<div class='fb'><h4>{e(fb['caller'])}</h4><div class='sub'>{e(fb['numbers'])}</div><p><b>Went well:</b> {e(fb['good'])}<br><b>Fix:</b> {e(fb['fix'])}</p>"
                  "<b>Their 3 rules today:</b><ol>" + "".join(f"<li>{e(x)}</li>" for x in fb["rules"]) + "</ol></div>")
     # 4 lessons
     L4 = C["lessons"]
-    H.append(f"<h2>5. What {PL} taught us</h2><h3>What worked</h3>" + "".join(f"<div class='box'>{x}</div>" for x in L4["worked"]))
+    H.append(f"<h2>{next(sec)}. What {PL} taught us</h2><h3>What worked</h3>" + "".join(f"<div class='box'>{x}</div>" for x in L4["worked"]))
     H.append(f"<div class='box warn'>{L4['count']}</div>")
     H.append("<h3>What did not work</h3>" + "".join(f"<div class='box bad'>{x}</div>" for x in L4["didnt"]))
     H.append("<h3>What the plan got wrong (fixed in today's sheets)</h3>" + "".join(f"<div class='box warn'>{x}</div>" for x in L4["plan_wrong"]))
     # 5 dialling changes
-    H.append(f"<h2>6. Dialling pattern: what changes today</h2><p>These apply to every caller. Each comes from {PL}'s numbers.</p><ol>" +
+    H.append(f"<h2>{next(sec)}. Dialling pattern: what changes today</h2><p>These apply to every caller. Each comes from {PL}'s numbers.</p><ol>" +
              "".join(f"<li>{e(x)}</li>" for x in C["changes"]) + f"</ol><table><tr><th>{PL}'s numbers</th><th>Value</th><th>So today</th></tr>" +
              "".join(f"<tr><td>{e(a)}</td><td><b>{e(b)}</b></td><td>{e(c)}</td></tr>" for a, b, c in C["numbers_table"]) + "</table>")
     # 6 hour by hour
-    H.append(f"<h2>7. The day, hour by hour</h2><p>{e(C['hours_note'])}</p><table><tr><th style='width:12%'>Time</th><th>What callers do</th><th>What {LN} does</th></tr>" +
+    H.append(f"<h2>{next(sec)}. The day, hour by hour</h2><p>{e(C['hours_note'])}</p><table><tr><th style='width:12%'>Time</th><th>What callers do</th><th>What {LN} does</th></tr>" +
              "".join(f"<tr><td><b>{e(a)}</b></td><td>{e(b)}</td><td>{e(c)}</td></tr>" for a, b, c in C["hours"]) + "</table>")
     # 7 AB rules
-    H.append("<h2>8. On every A/B call</h2><ol>" + "".join(f"<li>{e(x)}</li>" for x in C["ab_rules"]) + f"</ol><div class='box'>{e(C['excluded_note'])}</div>")
+    H.append(f"<h2>{next(sec)}. On every A/B call</h2><ol>" + "".join(f"<li>{e(x)}</li>" for x in C["ab_rules"]) + f"</ol><div class='box'>{e(C['excluded_note'])}</div>")
     # 8 overview
-    H.append("<h2>9. Team overview</h2><table><tr><th>Caller</th><th>M</th><th>P</th><th>A</th><th>B</th><th>F</th><th>R</th><th>C</th><th>Leads</th><th>Likely today</th><th>3-day pipeline</th><th>Missed calls to return</th></tr>")
+    H.append(f"<h2>{next(sec)}. Team overview</h2><table><tr><th>Caller</th><th>M</th><th>P</th><th>A</th><th>B</th><th>F</th><th>R</th><th>C</th><th>Leads</th><th>Likely today</th><th>3-day pipeline</th><th>Missed calls to return</th></tr>")
     for o in C["owner_order"]:
         rs = R["by_owner"].get(o, [])
         H.append(f"<tr><td><b>{e(o)}</b></td>" + "".join(f"<td>{sum(r['tier']==t for r in rs)}</td>" for t in "MPABFRC") +
@@ -112,7 +115,7 @@ def html_doc(R: dict, C: dict) -> str:
     TN = {"P": "P – paid booking, collect the balance", "M": "M – return the lead's call", "A": "Tier A – close today", "B": "Tier B – hot follow-up", "F": "F · New leads, first contact", "R": "R · Revive closure-stage", "C": "C · Nurture"}
     for o in C["owner_order"]:
         rs = R["by_owner"].get(o, []); fb = next((f for f in C["feedback"] if f["caller"] == o), None)
-        H.append(f"<h2>{'10. Caller-wise lists · ' if first_caller else ''}{e(o)}</h2><div class='ctiles'>" + "".join(f"<div><b>{sum(r['tier']==t for r in rs)}</b><span>{t}</span></div>" for t in "MPABFRC") +
+        H.append(f"<h2>{(str(next(sec)) + '. Caller-wise lists · ') if first_caller else ''}{e(o)}</h2><div class='ctiles'>" + "".join(f"<div><b>{sum(r['tier']==t for r in rs)}</b><span>{t}</span></div>" for t in "MPABFRC") +
                  f"<div><b>{likely(rs):.1f}</b><span>likely today</span></div></div>")
         first_caller = False
         if fb:
