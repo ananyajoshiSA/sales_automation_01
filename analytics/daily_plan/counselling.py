@@ -161,7 +161,8 @@ def section(rows: list[dict], info: dict, since_label: str) -> dict:
             f"(or were not the lead) and could not be judged: a team leader listens to the longest (list below; all of them on the workbook sheet "
             f"'Counselling - listen'). Calls of {MIN_SECS} seconds or more from {since_label} on.")
     if info.get("not_read_calls"):
-        note += f" {info['not_read_calls']} calls on {info['not_read_leads']} leads outside the prepared lead list were not read."
+        nc, nl = info["not_read_calls"], info["not_read_leads"]
+        note += f" {nc} call{'s' * (nc != 1)} on {nl} lead{'s' * (nl != 1)} outside the prepared lead list {'were' if nc != 1 else 'was'} not read."
     if info.get("calls") and info["read_calls"] > S["total"]:
         note += f" Only {S['total']} of {info['read_calls']} calls were read by the readers: the rest are missing."
     H.append(f"<div class='box warn'>{e(note)}</div>")

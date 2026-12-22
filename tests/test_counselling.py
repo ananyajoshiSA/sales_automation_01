@@ -85,7 +85,7 @@ def test_section_lists_skipped_calls_with_the_mobile_number_and_what_was_missed(
     body = sec["body"]
     assert "2 of 3" in body and "Name L1" in body and "+91-9000000011" in body
     assert "Profiling missed; Goal setting missed; Pain points weak" in body
-    assert "2 calls on 1 leads outside the prepared lead list were not read" in body and "Zipteams: price discussed" in body
+    assert "2 calls on 1 lead outside the prepared lead list were not read" in body and "Zipteams: price discussed" in body
     assert "Name L3" not in body  # a call that followed the order is not an action item
     assert counselling.section([], {}, "x")["body"].count("No call with a course or price pitch could be read") == 1
 
