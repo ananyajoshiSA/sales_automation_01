@@ -491,3 +491,6 @@ def test_a_monday_report_reviews_friday():
     assert last_working_day(date(2026, 12, 21)) == date(2026, 12, 18)  # Monday -> Friday
     assert last_working_day(date(2026, 12, 18)) == date(2026, 12, 17)  # Friday -> Thursday
     assert last_working_day(date(2026, 12, 20)) == date(2026, 12, 18)  # Sunday -> Friday
+    assert last_working_day(date(2026, 12, 26)) == date(2026, 12, 24)  # Saturday 26 Dec is a working day; 25 Dec is off
+    assert last_working_day(date(2026, 12, 28)) == date(2026, 12, 27)  # 26-31 Dec include the weekend
+    assert last_working_day(date(2026, 12, 2)) == date(2026, 11, 30)   # 1 Dec was off

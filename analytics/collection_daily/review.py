@@ -16,11 +16,21 @@ from analytics.collection_daily.timelines import events
 from integrations.timeutil import IST
 
 
+# The teams' work calendar where it differs from Monday to Friday (HR mail, Dec 2026): 1 and 25 Dec off, 26-31 Dec every day
+OFF_DAYS = {date(2026, 12, 1), date(2026, 12, 25)}
+WORKING_WEEKENDS = {date(2026, 12, 26), date(2026, 12, 27)}
+
+
+def is_working_day(d: date) -> bool:
+    return d in WORKING_WEEKENDS or (d not in OFF_DAYS and d.weekday() < 5)
+
+
 def last_working_day(day: date) -> date:
-    """The weekday before ``day``: a Monday report reviews Friday, the day the last list was made for (a Sunday has
-    next to no calls; 21 Dec 2026 reviewed Sunday's single dial and skipped Friday's list)."""
+    """The working day before ``day``: a Monday report reviews Friday, the day the last list was made for (a Sunday has
+    next to no calls; 21 Dec 2026 reviewed Sunday's single dial and skipped Friday's list). Off days come from the
+    work calendar above."""
     d = day - timedelta(days=1)
-    while d.weekday() >= 5:
+    while not is_working_day(d):
         d -= timedelta(days=1)
     return d
 

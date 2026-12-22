@@ -80,8 +80,10 @@ PYTHONPATH=. .venv/bin/python scripts/fetch_lead_notes.py 2026-10-21 $D/notes.js
 
 Every time in the reports is measured against when the data was read (the earliest weekend fetch), not the clock.
 
-The review part of each PDF covers the last weekday (`review.last_working_day`): a Monday report reviews Friday, the
-day the last list was made for, not Sunday (changed 21 Dec 2026).
+The review part of each PDF covers the last working day (`review.last_working_day`): a Monday report reviews Friday, the
+day the last list was made for, not Sunday (changed 21 Dec 2026). Working days are Monday to Friday except the work
+calendar in `review.py` (from the HR mail, 22 Dec 2026): December off on Tue 1 and Fri 25, and working every day from Sat 26
+to Thu 31 Dec. Add the next month's off days and working weekends there when the mail arrives.
 
 4. Build the morning list for the next day:
 
