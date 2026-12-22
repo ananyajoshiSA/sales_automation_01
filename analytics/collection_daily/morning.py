@@ -44,12 +44,14 @@ def agreed_at(s: str | None) -> datetime | None:
         return None
 
 
-def check(lead: dict, j: dict) -> None:
+def check(lead: dict, j: dict, talks: int | None = None) -> None:
+    """``talks`` is the lead's real talks across every bootcamp list it is on (a lead in two lists has one grade)."""
     st = j.get("status")
+    talks = lead["real_talks"] if talks is None else talks
     if st not in STATUS:
         raise ValueError(f"{lead['phone']}: status {st!r} is not one of {sorted(STATUS)}")
-    if st not in (NO_TALK if lead["real_talks"] == 0 else TALK):
-        raise ValueError(f"{lead['phone']}: judged {st} with {lead['real_talks']} real talks")
+    if st not in (NO_TALK if talks == 0 else TALK):
+        raise ValueError(f"{lead['phone']}: judged {st} with {talks} real talks")
 
 
 def place(lead: dict, j: dict, day: date) -> dict:
@@ -82,13 +84,16 @@ def place(lead: dict, j: dict, day: date) -> dict:
 
 def plan(leads: list[dict], judged: dict, day: date, cut: datetime | None = None) -> list[tuple[dict, dict, dict]]:
     rows = []
+    talks: dict[str, int] = {}
+    for l in leads:
+        talks[l["lead_id"]] = max(talks.get(l["lead_id"], 0), l["real_talks"])
     for l in leads:
         if l["enrolled"] or l["dropped"]:
             continue
         j = judged.get(l["lead_id"])
         if not j:
             raise ValueError(f"no grade for open lead {l['phone']} ({l['caller']})")
-        check(l, j)
+        check(l, j, talks[l["lead_id"]])
         if cut and j["status"] != "cold" and l.get("calls") and (quiet := silent_since(l, cut)) and not l["unreturned_calls"]:
             # the user's rule (10 Nov): no pick-up for a week despite 2+ dials a day makes a lead cold, whatever was said before
             j = {**j, "status": "cold", "silent": f"Was {STATUS[j['status']]}; no pick-up since {quiet.astimezone(IST):%d %b} despite 2+ dials a day"}

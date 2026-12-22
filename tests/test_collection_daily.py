@@ -58,6 +58,14 @@ def open_lead(lid, caller="Ankita", real=1, **kw):
     return base | kw
 
 
+def test_a_lead_on_two_bootcamp_lists_is_checked_on_its_most_real_talks():
+    a, b = open_lead("1", real=0), open_lead("1", real=2)
+    rows = morning.plan([a, b], {"1": {"status": "connected"}}, date(2026, 11, 18))
+    assert len(rows) == 2
+    with pytest.raises(ValueError):
+        morning.plan([open_lead("1", real=0)], {"1": {"status": "connected"}}, date(2026, 11, 18))
+
+
 def test_order_of_groups_and_one_place_per_lead():
     day = date(2026, 11, 18)
     leads = [open_lead("1", real=2), open_lead("2", real=0), open_lead("3", real=1, next_follow_up=ist("2026-11-18 12:00")),
