@@ -90,6 +90,12 @@ def callerwise_from_sheet(rows: list[dict]) -> list[dict]:
     return list(by.values())
 
 
+def own_callerwise(callerwise: list[dict], owners: set[str]) -> list[dict]:
+    """The Callerwise Split tab holds every team's callers; keep the rows of owners this team's own pool rows name
+    (23 Dec 2026: Mayur's report listed 442 leads under Anmol's callers as "not with a caller")."""
+    return [r for r in callerwise if any(same_person(r["caller"], o) for o in owners if o)]
+
+
 def unassigned(callerwise: list[dict], people: set[str]) -> list[dict]:
     """Caller-wise rows whose owner is none of ``people`` (the team's callers and TLs), as ``pdf.tl_mis`` matches them."""
     return [r for r in callerwise if not any(same_person(r["caller"], c) for c in people)]
@@ -229,7 +235,8 @@ class Management:
         self.week = [r for r in week if r["side"].lower() in side.lower()]
         # the TL reports' own caller-wise rows: from the Mastersheet while the MIS is behind (pdf.build does the same)
         self.cw_now = (callerwise_from_sheet(sheet_rows(pool, f"{month:%B %Y}", side)) if self.from_sheet
-                       else load_callerwise(pool, month))
+                       else own_callerwise(load_callerwise(pool, month),
+                                           {(r.get("owner") or "").strip() for r in sheet_rows(pool, f"{month:%B %Y}", side)}))
         # rows whose owner is none of the team's callers or TLs (8 Dec 2026: 15 new leads still under the AD) are in the
         # team's figures but in no TL's report
         team_people = {l["caller"] for l in leads if l["side"] == side} | {l["tl"] for l in leads if l["side"] == side}

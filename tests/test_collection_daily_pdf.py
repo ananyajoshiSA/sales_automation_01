@@ -89,6 +89,16 @@ def test_leads_under_someone_who_is_no_caller_are_in_no_tl_report():
     assert sum(r["all_teams"] for r in pdf.tl_mis(cw, people)) + sum(r["all_teams"] for r in left) == 4
 
 
+def test_the_callerwise_tab_is_cut_to_this_teams_own_owners():
+    from analytics.collection_daily.management import callerwise_from_sheet, own_callerwise, unassigned
+    camp = "Bootcamp | US Accounting & Bookkeeping - December 5, December 6, December 7, 2026"
+    row = lambda owner: {"bootcamp_raw": camp, "owner": owner, "status": "Booking fees received", "received": 0, "balance": 500, "price": None}
+    tab = callerwise_from_sheet([row("Rahul Kumar"), row("Anmol Gakhar"), row("Abhinav Lorenzo")])  # the whole tab: two teams
+    mine = own_callerwise(tab, {"Rahul Kumar", "Anmol Gakhar"})  # this team's pool rows name these owners
+    assert sorted(r["caller"] for r in mine) == ["Anmol Gakhar", "Rahul Kumar"]
+    assert [r["caller"] for r in unassigned(mine, {"Rahul Kumar"})] == ["Anmol Gakhar"]  # the other team's caller is not "unassigned"
+
+
 def test_management_recovery_compares_settled_bootcamps_only():
     from analytics.collection_daily.management import recovery, settled
     rows = [{"bootcamp": "Bootcamp | Law - October 24, October 25, October 26, 2026", "caller": "Yamini Hitesh Billore",
