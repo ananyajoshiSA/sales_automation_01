@@ -142,6 +142,17 @@ def test_merge_checks_grades_and_lists_the_ungraded(tmp_path):
         merge(str(tmp_path), "2026-11-17", [open_lead("2", real=0)])
 
 
+def test_merge_checks_a_lead_on_two_lists_against_its_most_real_talks(tmp_path):
+    from analytics.collection_daily.__main__ import merge
+    (tmp_path / "grade").mkdir()
+    both = [open_lead("1", real=1), open_lead("1", real=0)]  # the same lead on two bootcamp lists
+    (tmp_path / "grade" / "out0.json").write_text(json.dumps({"1": {"status": "connected"}}))
+    assert merge(str(tmp_path), "2026-12-27", both)[0] == 1
+    (tmp_path / "grade" / "out0.json").write_text(json.dumps({"1": {"status": "notconnected"}}))
+    with pytest.raises(ValueError):
+        merge(str(tmp_path), "2026-12-27", both)
+
+
 def test_cut_is_the_earliest_weekend_read(tmp_path):
     for name, tag, at in (("w1", "US Accounting Bootcamp Collection - 24th October'26", "2026-11-17 11:22:00"),
                           ("w2", "NCA Bootcamp Collection - 31st October'26", "2026-11-17 11:17:00")):

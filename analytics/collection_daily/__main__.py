@@ -35,16 +35,25 @@ def judged_on(path: str, upto: date) -> dict:
     return out
 
 
+def most_talks(leads: list[dict]) -> dict[str, int]:
+    """A lead on two bootcamp lists has one grade; it is checked against the most real talks of its entries."""
+    out: dict[str, int] = {}
+    for l in leads:
+        out[l["lead_id"]] = max(out.get(l["lead_id"], 0), l["real_talks"])
+    return out
+
+
 def merge(run_dir: str, day: str, leads: list[dict]) -> tuple[int, list[str]]:
     """Add the readers' grades under ``day``; returns (grades added, open leads still without a grade)."""
     path = os.path.join(run_dir, "judgements.json")
     store = json.load(open(path)) if os.path.exists(path) else {}
     by_id = {l["lead_id"]: l for l in leads}
+    talks = most_talks(leads)
     added = 0
     for f in sorted(glob.glob(os.path.join(run_dir, "grade", "out*.json"))):
         for lead_id, g in json.load(open(f)).items():
             if lead_id in by_id:
-                morning.check(by_id[lead_id], g)
+                morning.check(by_id[lead_id], g, talks[lead_id])
                 store.setdefault(lead_id, {})[day] = g
                 added += 1
     json.dump(store, open(path, "w"), indent=1, ensure_ascii=False)
@@ -62,10 +71,11 @@ def regrade(leads: list[dict], jpath: str, cut: datetime, prev: str | None) -> s
         out |= {l["lead_id"] for l in leads if any(c["id"] not in seen and c["t"] <= cut for c in l["calls"])}
     if os.path.exists(jpath):
         judged = judged_on(jpath, cut.astimezone(IST).date())
+        talks = most_talks(leads)
         for l in leads:
             if l["lead_id"] in judged and not (l["enrolled"] or l["dropped"]):
                 try:
-                    morning.check(l, judged[l["lead_id"]])
+                    morning.check(l, judged[l["lead_id"]], talks[l["lead_id"]])
                 except ValueError:
                     out.add(l["lead_id"])
     return out
