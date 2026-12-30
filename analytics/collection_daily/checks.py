@@ -52,6 +52,15 @@ def morning_numbers(html: str) -> dict:
     return out
 
 
+def plan_rows(rows: dict, plan_leads: dict, side: str) -> tuple[dict, set]:
+    """The report's rows that the plan file can hold for ``side``, and the ones it holds under the other team.
+
+    A lead moved from one team's caller to the other's (a transfer after the bootcamp) stays on both teams' lists, but the
+    plan file has one entry per lead, so it keeps only one team's."""
+    shared = {k for k in rows if k in plan_leads and plan_leads[k]["side"] != side}
+    return {k: v for k, v in rows.items() if k not in shared}, shared
+
+
 def against_morning(m, out_dir: str) -> tuple[int, list[str]]:
     """(numbers checked, differences) between the management report ``m`` and the morning's reports and sheet."""
     n, wrong = 0, []
@@ -104,12 +113,13 @@ def against_morning(m, out_dir: str) -> tuple[int, list[str]]:
     plan = os.path.join(out_dir, f"plan_{m.day.isoformat()}.json")
     if os.path.exists(plan):
         # the plan also holds sales and chat/failed-payment leads (9 Dec 2026), which this report does not cover
-        leads = {k: v for k, v in json.load(open(plan))["leads"].items()
-                 if v["side"] == m.side and v.get("kind", "collection") == "collection"}
+        every = json.load(open(plan))["leads"]
+        leads = {k: v for k, v in every.items() if v["side"] == m.side and v.get("kind", "collection") == "collection"}
         # the plan file is keyed by lead: a person who is both a bootcamp and a community lead is one entry there
         rows = {l["lead_id"]: j for l, j, _ in m.rows}
-        same("open leads in the morning plan", len(rows) + len(m.moved), len(leads))
-        same("open leads by status (morning plan)", dict(Counter(j["status"] for j in rows.values()) + m.moved_status),
+        mine, shared = plan_rows(rows, every, m.side)
+        same("open leads in the morning plan", len(mine) + len(m.moved), len(leads))
+        same("open leads by status (morning plan)", dict(Counter(j["status"] for j in mine.values()) + m.moved_status),
              dict(Counter(v["status"] for v in leads.values())))
     else:
         wrong.append(f"morning plan not found ({os.path.basename(plan)})")

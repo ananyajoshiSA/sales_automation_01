@@ -505,3 +505,13 @@ def test_a_monday_report_reviews_friday():
     assert last_working_day(date(2026, 12, 26)) == date(2026, 12, 24)  # Saturday 26 Dec is a working day; 25 Dec is off
     assert last_working_day(date(2026, 12, 28)) == date(2026, 12, 27)  # 26-31 Dec include the weekend
     assert last_working_day(date(2026, 12, 2)) == date(2026, 11, 30)   # 1 Dec was off
+
+
+def test_plan_rows_leaves_out_a_lead_the_plan_keeps_under_the_other_team():
+    from analytics.collection_daily.checks import plan_rows
+    rows = {"a": {"status": "hot"}, "b": {"status": "cold"}}
+    plan = {"a": {"side": "Mayur"}, "b": {"side": "Puja / Anmol"}, "c": {"side": "Mayur"}}
+    mine, shared = plan_rows(rows, plan, "Puja / Anmol")
+    assert set(mine) == {"b"} and shared == {"a"}
+    mine, shared = plan_rows(rows, plan, "Mayur")
+    assert set(mine) == {"a"} and shared == {"b"}
